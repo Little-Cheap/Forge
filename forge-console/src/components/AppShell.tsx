@@ -1,0 +1,246 @@
+import { useState } from 'react';
+import {
+  ApiOutlined,
+  ApartmentOutlined,
+  AuditOutlined,
+  BankOutlined,
+  BellOutlined,
+  BookOutlined,
+  ContainerOutlined,
+  ControlOutlined,
+  DashboardOutlined,
+  ExperimentOutlined,
+  MessageOutlined,
+  SearchOutlined,
+  UserSwitchOutlined,
+} from '@ant-design/icons';
+import { Alert, Avatar, Breadcrumb, Button, Input, Layout, Menu, Tag, Tooltip } from 'antd';
+import type { MenuProps } from 'antd';
+import { Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { describeApiError } from '@/api/client';
+import { useMe } from '@/api/queries';
+import { DevIdentityModal } from '@/components/DevIdentityModal';
+import { roleLabel } from '@/lib/labels';
+import { shortId } from '@/lib/format';
+
+const { Sider, Header, Content } = Layout;
+
+const NAV_ITEMS: MenuProps['items'] = [
+  {
+    type: 'group',
+    label: '业务',
+    children: [
+      { key: '/ask', icon: <MessageOutlined />, label: '问答' },
+      { key: '/service/tickets', icon: <ContainerOutlined />, label: '工单' },
+    ],
+  },
+  {
+    type: 'group',
+    label: '知识',
+    children: [{ key: '/knowledge', icon: <BookOutlined />, label: '知识库' }],
+  },
+  {
+    type: 'group',
+    label: '洞察',
+    children: [{ key: '/analytics/quality', icon: <DashboardOutlined />, label: '质量看板' }],
+  },
+  {
+    type: 'group',
+    label: '管理',
+    children: [
+      { key: '/settings/tenant', icon: <BankOutlined />, label: '租户信息' },
+      { key: '/settings/audit', icon: <AuditOutlined />, label: '审计日志' },
+      { key: '/settings/feature-flags', icon: <ControlOutlined />, label: '功能开关' },
+    ],
+  },
+  {
+    type: 'group',
+    label: '后续期次',
+    children: [
+      {
+        key: 'future-agent',
+        icon: <ApartmentOutlined />,
+        disabled: true,
+        label: (
+          <span className="nav-label">
+            Agent 工作室 <span className="nav-tag">P2</span>
+          </span>
+        ),
+      },
+      {
+        key: 'future-channel',
+        icon: <ApiOutlined />,
+        disabled: true,
+        label: (
+          <span className="nav-label">
+            渠道 <span className="nav-tag">M6</span>
+          </span>
+        ),
+      },
+      {
+        key: 'future-eval',
+        icon: <ExperimentOutlined />,
+        disabled: true,
+        label: (
+          <span className="nav-label">
+            评测与发布 <span className="nav-tag">P2</span>
+          </span>
+        ),
+      },
+    ],
+  },
+];
+
+const SELECTED_PREFIXES = [
+  '/service/tickets',
+  '/settings/tenant',
+  '/settings/audit',
+  '/settings/feature-flags',
+  '/analytics/quality',
+  '/knowledge',
+  '/ask',
+];
+
+function selectedKey(pathname: string): string {
+  return SELECTED_PREFIXES.find((prefix) => pathname.startsWith(prefix)) ?? pathname;
+}
+
+function crumbs(pathname: string): string[] {
+  if (pathname.startsWith('/service/tickets/')) {
+    return ['客服', '工单', '详情'];
+  }
+  if (pathname.startsWith('/service/tickets')) {
+    return ['客服', '工单工作台'];
+  }
+  if (pathname.startsWith('/settings/tenant')) {
+    return ['设置', '租户信息'];
+  }
+  if (pathname.startsWith('/settings/audit')) {
+    return ['设置', '审计日志'];
+  }
+  if (pathname.startsWith('/settings/feature-flags')) {
+    return ['设置', '功能开关'];
+  }
+  if (pathname.startsWith('/knowledge')) {
+    return ['知识', '知识库'];
+  }
+  if (pathname.startsWith('/analytics/quality')) {
+    return ['洞察', '质量看板'];
+  }
+  if (pathname.startsWith('/ask')) {
+    return ['工作台', '问答'];
+  }
+  return ['Forge'];
+}
+
+export function AppShell() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const meQuery = useMe();
+  const me = meQuery.data;
+  const [identityOpen, setIdentityOpen] = useState(false);
+  const trail = crumbs(location.pathname);
+  const meError = meQuery.isError ? describeApiError(meQuery.error) : null;
+  const avatarText = me?.roles.includes('tenant_admin') ? '管' : '用';
+
+  return (
+    <Layout className="app-shell">
+      <Sider width={236} className="app-sidebar" theme="dark">
+        <div className="brand">
+          <div className="brand-mark">F</div>
+          <div>
+            <div className="brand-name">Forge</div>
+            <div className="brand-sub">Enterprise Agent Platform</div>
+          </div>
+        </div>
+
+        <Tooltip title={meError ? meError.detail : '当前租户由 X-Forge-Tenant 请求头决定'}>
+          <div className={`tenant-chip${meError ? ' is-error' : ''}`}>
+            <BankOutlined />
+            <div className="tenant-copy">
+              <b>{me?.tenantName ?? (meQuery.isLoading ? '加载租户…' : '身份获取失败')}</b>
+              <span>{me?.tenantCode ?? shortId(me?.tenantId, 13)}</span>
+            </div>
+            <Tag className="env-tag" bordered={false}>
+              {me?.env ?? 'local'}
+            </Tag>
+          </div>
+        </Tooltip>
+
+        <Menu
+          className="app-nav"
+          theme="dark"
+          mode="inline"
+          items={NAV_ITEMS}
+          selectedKeys={[selectedKey(location.pathname)]}
+          onClick={({ key }) => {
+            if (key.startsWith('/')) {
+              navigate(key);
+            }
+          }}
+        />
+
+        <div className="side-foot">
+          <div>V1 控制台 · develop</div>
+          <div>业务页接口未实现处均保留空状态</div>
+        </div>
+      </Sider>
+
+      <Layout className="app-main">
+        <Header className="app-topbar">
+          <Breadcrumb
+            items={trail.map((item, index) => ({
+              title: index === trail.length - 1 ? <b>{item}</b> : item,
+            }))}
+          />
+          <Tooltip title="全局搜索接口尚未接入">
+            <Input
+              className="top-search"
+              prefix={<SearchOutlined />}
+              placeholder="搜索知识、工单号、会话（待接入）"
+              disabled
+            />
+          </Tooltip>
+          <div className="top-actions">
+            <Tooltip title={me ? `${me.userId} · ${me.roles.map(roleLabel).join('、')}` : '身份加载中'}>
+              <Avatar className="avatar">{avatarText}</Avatar>
+            </Tooltip>
+            {me ? (
+              <Tag color={me.authMode === 'dev' ? 'purple' : 'blue'} bordered={false}>
+                {me.authMode === 'dev' ? 'DEV 身份' : 'JWT'}
+              </Tag>
+            ) : null}
+            <Tooltip title="仅 forge.auth.mode=dev 时生效">
+              <Button icon={<UserSwitchOutlined />} onClick={() => setIdentityOpen(true)}>
+                开发身份
+              </Button>
+            </Tooltip>
+            <Tooltip title="通知中心尚未接入">
+              <Button icon={<BellOutlined />} disabled aria-label="通知" />
+            </Tooltip>
+          </div>
+        </Header>
+
+        <Content className="app-content">
+          {meError ? (
+            <Alert
+              className="shell-alert"
+              type="warning"
+              showIcon
+              message="当前身份加载失败，依赖 /api/v1/me 的管理页可能不可用"
+              description={meError.detail}
+              action={
+                <Button size="small" onClick={() => void meQuery.refetch()}>
+                  重试
+                </Button>
+              }
+            />
+          ) : null}
+          <Outlet />
+        </Content>
+      </Layout>
+
+      <DevIdentityModal open={identityOpen} onClose={() => setIdentityOpen(false)} />
+    </Layout>
+  );
+}

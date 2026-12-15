@@ -4,7 +4,7 @@ COMPOSE ?= docker compose -f deploy/compose/docker-compose.yml
 
 .DEFAULT_GOAL := help
 
-.PHONY: help deps deps-down build migrate run up down verify test clean
+.PHONY: help deps deps-down build migrate run up down verify test clean console console-install console-build
 
 help:
 	@echo "Forge 本地开发命令："
@@ -12,10 +12,11 @@ help:
 	@echo "  make build    编译并打包四个服务"
 	@echo "  make migrate  执行 cp/audit/rt/kb/ch/gw 数据库迁移（含本地种子）"
 	@echo "  make run      后台启动四个服务（local profile）"
-	@echo "  make up       deps + build + migrate + run 一条命令拉起全栈"
+	@echo "  make up       deps + build + migrate + run 一条命令拉起后端全栈"
 	@echo "  make verify   健康检查 + 审计/模型网关冒烟验证"
+	@echo "  make console  启动前端控制台（Vite，默认 http://localhost:5173）"
 	@echo "  make down     停止服务并关闭依赖"
-	@echo "  make test     运行单元测试"
+	@echo "  make test     运行后端单元测试"
 
 deps:
 	$(COMPOSE) up -d
@@ -47,6 +48,16 @@ verify:
 
 test:
 	$(MVN) test
+
+console-install:
+	cd forge-console && npm ci
+
+console:
+	cd forge-console && { [ -d node_modules ] || npm ci; }
+	cd forge-console && npm run dev
+
+console-build: console-install
+	cd forge-console && npm run build
 
 clean:
 	$(MVN) -q clean

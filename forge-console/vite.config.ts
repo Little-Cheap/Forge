@@ -1,0 +1,58 @@
+import { fileURLToPath, URL } from 'node:url';
+import react from '@vitejs/plugin-react';
+import { defineConfig, loadEnv } from 'vite';
+
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, process.cwd(), '');
+  const apiTarget = env.VITE_FORGE_API_TARGET || 'http://localhost:8081';
+  const channelTarget = env.VITE_FORGE_CHANNEL_TARGET || 'http://localhost:8084';
+
+  return {
+    plugins: [react()],
+    resolve: {
+      alias: {
+        '@': fileURLToPath(new URL('./src', import.meta.url)),
+      },
+    },
+    server: {
+      host: '0.0.0.0',
+      port: 5173,
+      proxy: {
+        '/api': { target: apiTarget, changeOrigin: true },
+        '/actuator': { target: apiTarget, changeOrigin: true },
+        '/channels': { target: channelTarget, changeOrigin: true },
+      },
+    },
+    preview: {
+      host: '0.0.0.0',
+      port: 4173,
+    },
+    build: {
+      chunkSizeWarningLimit: 1200,
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (!id.includes('node_modules')) {
+              return undefined;
+            }
+            if (id.includes('echarts') || id.includes('zrender')) {
+              return 'vendor-echarts';
+            }
+            if (
+              id.includes('antd') ||
+              id.includes('@ant-design') ||
+              id.includes('@rc-component') ||
+              id.includes('/rc-')
+            ) {
+              return 'vendor-antd';
+            }
+            if (id.includes('react')) {
+              return 'vendor-react';
+            }
+            return undefined;
+          },
+        },
+      },
+    },
+  };
+});

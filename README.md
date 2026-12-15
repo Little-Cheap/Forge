@@ -4,8 +4,9 @@
 `docs/product/04-v1-detailed-design.md` 实现：四个服务可编译启动，本地依赖一条命令拉起，
 P0 表模型与 RLS 已落地，写操作审计、健康检查与基础配置管理可用。
 
-本轮**不包含**：控制台前端、应用构建/部署执行（全部返回 501）、完整 Agent 运行时、
-渠道协议实现；这些只保留接口与扩展点。
+本轮**包含** `forge-console` React 控制台：问答、工单、知识库、质量看板与租户/审计/功能开关管理页；
+其中身份、租户、功能开关、审计与渠道健康走真实接口。仍**不包含**：问答/工单/知识库/看板的业务接口、
+应用构建/部署执行（全部返回 501）、完整 Agent 运行时与渠道协议实现，这些页面用明确空状态占位，不伪造数据。
 
 ## 1. 模块结构
 
@@ -19,6 +20,7 @@ forge-api/                控制面（Spring MVC）：租户、功能开关、�
 forge-runtime/            数据面（Spring WebFlux）：会话/Run/审批/知识库 501 骨架
 forge-model-gateway/      模型网关（Spring WebFlux）：OpenAI 兼容接口 + Mock Provider
 forge-channel-gateway/    渠道网关（Spring WebFlux）：Webhook 501 骨架 + /channels/health
+forge-console/            React 19 + Vite 6 控制台（Ant Design / TanStack Query / ECharts）
 deploy/compose/           本地 PostgreSQL(pgvector) / Redis / MinIO
 tools/                    依赖等待、迁移、启动、停止、冒烟验证脚本
 ```
@@ -33,6 +35,7 @@ tools/                    依赖等待、迁移、启动、停止、冒烟验证
 | JDK | 21 | Maven 编译与运行 |
 | Maven | 3.9+ | 仓库自带 `./mvnw`，可执行 `make MVN=./mvnw build` |
 | Docker + Compose v2 | 最新稳定版 | 仅用于本地 PostgreSQL / Redis / MinIO |
+| Node.js / npm | 20+ / 10+ | 仅前端控制台（`forge-console`） |
 | Bash / curl | 任意 | `make` 脚本与冒烟验证 |
 
 ## 3. 一条命令启动
@@ -53,6 +56,8 @@ make up
 | `make migrate` | 以 migrate-only 模式执行全部 schema 迁移（含本地种子） |
 | `make run` | 后台启动四个服务（local profile，日志在 `.run/`） |
 | `make verify` | 11 项冒烟验证：健康、租户隔离、审计落库、501、Mock 模型 |
+| `make console` | 启动前端控制台（首次自动 `npm ci`，Vite 默认 5173） |
+| `make console-build` | 前端生产构建（`tsc -b && vite build`） |
 | `make down` | 停止服务并关闭依赖 |
 | `make test` | 单元测试（Testcontainers 用例默认跳过） |
 
@@ -72,6 +77,40 @@ make verify
 
 停止：`make down`。查看日志：`tail -f .run/forge-api.log`。
 
+### 前端控制台（forge-console）
+
+```bash
+make console
+# 等价手工命令
+cd forge-console && npm install && npm run dev
+```
+
+打开 <http://localhost:5173>。开发态通过 Vite 代理访问后端，无需修改 CORS：
+
+| 前端路径 | 代理目标 | 说明 |
+| --- | --- | --- |
+| `/api/**`、`/actuator/**` | `http://localhost:8081` | forge-api |
+| `/channels/**` | `http://localhost:8084` | forge-channel-gateway |
+
+代理目标可用 `VITE_FORGE_API_TARGET` / `VITE_FORGE_CHANNEL_TARGET` 覆盖；若前端独立部署，
+可设置 `VITE_FORGE_API_BASE` / `VITE_FORGE_CHANNEL_BASE` 直连后端，并在 forge-api 增加 CORS 白名单。
+
+开发态身份按后端现有 dev 模式携带 `X-Forge-Tenant`、`X-Forge-User`、`X-Forge-Roles`
+（另带 `X-Request-Id`）。默认值与本地种子一致，可在页面顶部「开发身份」中切换；也可通过
+`forge-console/.env.local` 的 `VITE_FORGE_TENANT_ID` / `VITE_FORGE_USER_ID` / `VITE_FORGE_ROLES`
+覆盖，示例见 `forge-console/.env.example`。
+
+已接真实接口：`GET /api/v1/me`、`GET/PATCH /api/v1/tenants/{id}`、`GET/PUT/DELETE /api/v1/feature-flags`、
+`GET /api/v1/audit-logs`、`GET /channels/health`。问答、工单、知识库与质量看板的业务接口尚未实现，
+页面保留原型信息结构并显示明确空状态，不展示伪造的成功数据。
+
+前端质量检查：
+
+```bash
+cd forge-console
+npm run lint && npm test && npm run build
+```
+
 ## 4. 端口与入口
 
 | 服务 | 端口 | 健康检查 | 说明 |
@@ -80,6 +119,7 @@ make verify
 | forge-runtime | 8082 | `/actuator/health` | 会话/Run 等 501 骨架 |
 | forge-model-gateway | 8083 | `/actuator/health` | `/v1/models`、`/v1/chat/completions` |
 | forge-channel-gateway | 8084 | `/channels/health` | 渠道 Webhook 501 骨架 |
+| forge-console | 5173 | Vite 页面 | 控制台开发服务器（`make console`） |
 | PostgreSQL | 5432 | `pg_isready` | 数据库 `forge` |
 | Redis | 6379 | `PING` | 限流/会话缓存（M1 起使用） |
 | MinIO | 9000 / 9001 | `/minio/health/live` | S3 兼容对象存储与控制台 |
@@ -116,6 +156,10 @@ curl -N localhost:8083/v1/chat/completions \
 
 # 运行时骨架：501 + RFC 9457
 curl -i localhost:8082/api/v1/sessions
+
+# 前端控制台（另开终端，阻塞进程）
+make console
+# 浏览器打开 http://localhost:5173
 ```
 
 错误响应统一为 `application/problem+json`，包含 `code`、`traceId` 与字段级 `errors`：
@@ -229,4 +273,4 @@ mvn -pl forge-api -am -DexcludedGroups= -Dgroups=integration test
 2. 实现租户创建、用户/角色绑定与权限点初始化，补齐控制台所需接口。
 3. 审计 Outbox + 定时校验哈希链，补内部审计写入的客户端与重试。
 4. 增加 Testcontainers 越权用例到 CI，覆盖连接池复用与跨租户写。
-5. 控制台前端与 OpenAPI 契约生成（基于现有 DTO）。
+5. 控制台继续接入问答/工单/知识库/看板接口，并补 OpenAPI 契约生成（基于现有 DTO）。
