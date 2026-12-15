@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>知识库 · Forge</title>
+<link rel="stylesheet" href="assets/app.css">
+<style>
+  .kb-grid { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 14px; }
+  @media (max-width: 1280px) { .kb-grid { grid-template-columns: repeat(2, minmax(0,1fr)); } }
+  @media (max-width: 720px) { .kb-grid { grid-template-columns: minmax(0,1fr); } }
+  .kb-new { display: grid; place-items: center; border: 1.5px dashed #d3dae8; border-radius: var(--radius); color: var(--muted); font-size: 13px; background: #fbfcff; min-height: 148px; }
+  .kb-new:hover { border-color: #b9b4fb; color: var(--brand-ink); }
+  .chunk { border: 1px solid var(--line); border-radius: 9px; padding: 10px 12px; margin-bottom: 9px; background: #fff; }
+  .chunk .h { display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--muted); }
+  .chunk .t { font-size: 13px; color: var(--ink-2); margin-top: 5px; line-height: 1.7; }
+  .chunk .t em { font-style: normal; background: #fff3c4; padding: 0 2px; border-radius: 3px; }
+  .kv { display: grid; grid-template-columns: 74px 1fr; gap: 8px 10px; font-size: 12.5px; }
+  .kv dt { color: var(--muted); }
+  .kv dd { margin: 0; color: var(--ink-2); }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-mark">F</div>
+      <div>
+        <div class="brand-name">Forge</div>
+        <div class="brand-sub">Agent Platform</div>
+      </div>
+    </div>
+    <div class="tenant">🏢 <b>示例科技</b><span class="env">生产</span></div>
+    <nav class="nav">
+      <div class="nav-group">业务</div>
+      <a href="qa.html"><span class="ico">💬</span>问答</a>
+      <a href="tickets.html"><span class="ico">🗂️</span>工单<span class="tag">12</span></a>
+      <div class="nav-group">知识</div>
+      <a href="knowledge.html" class="active"><span class="ico">📚</span>知识库</a>
+      <a href="#"><span class="ico">🧩</span>Agent 工作室</a>
+      <a href="#"><span class="ico">🔌</span>渠道</a>
+      <div class="nav-group">洞察</div>
+      <a href="dashboard.html"><span class="ico">📈</span>质量看板</a>
+      <a href="#"><span class="ico">🧪</span>评测与发布</a>
+      <div class="nav-group">后续期次</div>
+      <a href="#" class="disabled"><span class="ico">📊</span>报表<span class="tag">P2</span></a>
+      <a href="#" class="disabled"><span class="ico">⚡</span>应用生成<span class="tag">P3</span></a>
+      <a href="#" class="disabled"><span class="ico">👥</span>智能体团队<span class="tag">P4</span></a>
+      <a href="#" class="disabled"><span class="ico">🛠️</span>跨系统编排<span class="tag">P5</span></a>
+      <div class="nav-group">原型</div>
+      <a href="index.html"><span class="ico">◧</span>原型总览</a>
+    </nav>
+    <div class="side-foot">
+      V1 静态原型<br>
+      <a href="../04-v1-detailed-design.md">查看 V1 详设 →</a>
+    </div>
+  </aside>
+
+  <div class="main">
+    <header class="topbar">
+      <div class="crumb">知识 <span>/</span> <b>知识库</b></div>
+      <div class="top-search">🔍 搜索文档、分块内容</div>
+      <div class="top-actions">
+        <button class="icon-btn" title="通知">🔔</button>
+        <div class="avatar">张</div>
+      </div>
+    </header>
+
+    <div class="content">
+      <div class="page-head">
+        <div>
+          <h1>知识库</h1>
+          <div class="sub">可见范围在检索阶段生效：不可见的文档不会出现在答案与引用中，也不会泄露标题。</div>
+        </div>
+        <div class="page-actions">
+          <button class="btn">同步在线文档</button>
+          <button class="btn btn-primary">＋ 新建知识库</button>
+        </div>
+      </div>
+
+      <div class="grid g4 mb8">
+        <div class="stat"><div class="k">文档总数</div><div class="v">412</div><div class="d">3 个知识库 · 8,240 个分块</div></div>
+        <div class="stat"><div class="k">解析失败</div><div class="v" style="color:var(--red)">3</div><div class="d down">需处理：2 份扫描件、1 份加密</div></div>
+        <div class="stat"><div class="k">即将过期（30 天）</div><div class="v" style="color:var(--amber)">7</div><div class="d">责任人已收到提醒</div></div>
+        <div class="stat"><div class="k">待审核草稿</div><div class="v">5</div><div class="d">来自工单反哺 4 条、手写 1 条</div></div>
+      </div>
+
+      <div class="kb-grid">
+        <a class="kb-card" href="#">
+          <div class="h"><span>📘</span><h3>全员制度库</h3><span class="badge green">全员可见</span></div>
+          <div class="desc">人事、行政、财务制度与流程，是员工自助问答的主知识源。</div>
+          <div class="foot">
+            <span><span class="n">186</span> 文档</span>
+            <span class="health">健康度 <span class="bar"><i style="width:92%"></i></span> 92</span>
+            <span style="margin-left:auto">责任人 张岚</span>
+          </div>
+        </a>
+        <a class="kb-card" href="#">
+          <div class="h"><span>🎧</span><h3>客服知识库</h3><span class="badge blue">指定用户组</span></div>
+          <div class="desc">坐席答复口径、产品常见问题、赔付与退款规则。</div>
+          <div class="foot">
+            <span><span class="n">148</span> 文档</span>
+            <span class="health">健康度 <span class="bar"><i class="warn" style="width:74%"></i></span> 74</span>
+            <span style="margin-left:auto">责任人 周敏</span>
+          </div>
+        </a>
+        <a class="kb-card" href="#">
+          <div class="h"><span>🛠️</span><h3>产品与技术文档</h3><span class="badge amber">仅管理员</span></div>
+          <div class="desc">API、部署与运维文档，仅内部研发可见（V1 暂不对外问答）。</div>
+          <div class="foot">
+            <span><span class="n">78</span> 文档</span>
+            <span class="health">健康度 <span class="bar"><i style="width:81%"></i></span> 81</span>
+            <span style="margin-left:auto">责任人 李维</span>
+          </div>
+        </a>
+        <a class="kb-new" href="#">＋ 新建知识库</a>
+      </div>
+
+      <div class="card mt16">
+        <div class="card-hd">
+          <h3>全员制度库</h3>
+          <span class="badge green"><i class="dot"></i>启用中</span>
+          <span class="hint">全员可见 · 定时同步每周一 02:00</span>
+          <div class="right">
+            <select class="input btn-sm" style="height:30px;width:126px;font-size:12px"><option>全部状态</option><option>仅失败</option><option>即将过期</option></select>
+            <button class="btn btn-sm">批量上传</button>
+            <button class="btn btn-sm">导出清单</button>
+          </div>
+        </div>
+
+        <div class="tabs">
+          <a href="#" class="active">文档（186）</a>
+          <a href="#">待审核草稿（4）</a>
+          <a href="#">知识缺口（12）</a>
+          <a href="#">过期巡检（7）</a>
+          <a href="#">变更记录</a>
+        </div>
+
+        <table class="table">
+          <thead>
+            <tr>
+              <th style="width:34px"><input type="checkbox"></th>
+              <th>文档</th>
+              <th style="width:92px">来源</th>
+              <th style="width:150px">解析状态</th>
+              <th style="width:64px">分块</th>
+              <th style="width:96px">近 30 天命中</th>
+              <th style="width:88px">有帮助率</th>
+              <th style="width:132px">生效/过期</th>
+              <th style="width:108px">更新时间</th>
+              <th style="width:60px"></th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr style="background:#fafbff">
+              <td><input type="checkbox" checked></td>
+              <td class="title-cell">
+                员工假期管理制度 v3.2
+                <div class="meta">制度 · 责任人 张岚 · 当前选中</div>
+              </td>
+              <td>本地上传</td>
+              <td><span class="badge green"><i class="dot"></i>已就绪</span><div style="font-size:11.5px;color:var(--muted)">43 个分块</div></td>
+              <td>43</td>
+              <td>1,284</td>
+              <td><span class="badge green">94%</span></td>
+              <td>2025-03-18 起<br><span style="font-size:11.5px;color:var(--muted)">长期有效</span></td>
+              <td>2025-03-18</td>
+              <td><button class="btn btn-ghost btn-sm">⋯</button></td>
+            </tr>
+            <tr>
+              <td><input type="checkbox"></td>
+              <td class="title-cell">
+                2025 薪酬福利说明
+                <div class="meta">制度 · 责任人 张岚</div>
+              </td>
+              <td>在线文档</td>
+              <td><span class="badge green"><i class="dot"></i>已就绪</span><div style="font-size:11.5px;color:var(--muted)">28 个分块</div></td>
+              <td>28</td>
+              <td>963</td>
+              <td><span class="badge green">91%</span></td>
+              <td>2025-06-01 起<br><span style="font-size:11.5px;color:var(--amber)">2026-06-01 过期</span></td>
+              <td>2025-06-01</td>
+              <td><button class="btn btn-ghost btn-sm">⋯</button></td>
+            </tr>
+            <tr>
+              <td><input type="checkbox"></td>
+              <td class="title-cell">
+                转正流程操作指引
+                <div class="meta">流程 · 责任人 周敏</div>
+              </td>
+              <td>本地上传</td>
+              <td><span class="badge green"><i class="dot"></i>已就绪</span><div style="font-size:11.5px;color:var(--muted)">12 个分块</div></td>
+              <td>12</td>
+              <td>217</td>
+              <td><span class="badge amber">68%</span></td>
+              <td>2024-12-20 起<br><span style="font-size:11.5px;color:var(--amber)">30 天后过期</span></td>
+              <td>2024-12-20</td>
+              <td><button class="btn btn-ghost btn-sm">⋯</button></td>
+            </tr>
+            <tr>
+              <td><input type="checkbox"></td>
+              <td class="title-cell">
+                差旅报销标准（2025 修订）
+                <div class="meta">制度 · 责任人 张岚</div>
+              </td>
+              <td>本地上传</td>
+              <td>
+                <span class="badge amber"><i class="dot"></i>部分失败</span>
+                <div class="progress"><i style="width:86%"></i></div>
+                <div style="font-size:11.5px;color:var(--amber)">38/44 分块可用</div>
+              </td>
+              <td>38</td>
+              <td>156</td>
+              <td><span class="badge amber">72%</span></td>
+              <td>2025-11-02 起<br><span style="font-size:11.5px;color:var(--muted)">长期有效</span></td>
+              <td>2025-11-02</td>
+              <td><button class="btn btn-ghost btn-sm">⋯</button></td>
+            </tr>
+            <tr>
+              <td><input type="checkbox"></td>
+              <td class="title-cell">
+                员工手册（扫描版）.pdf
+                <div class="meta">制度 · 责任人 张岚</div>
+              </td>
+              <td>本地上传</td>
+              <td>
+                <span class="badge red"><i class="dot"></i>失败</span>
+                <div style="font-size:11.5px;color:var(--red)">疑似扫描件无文字层</div>
+              </td>
+              <td>0</td>
+              <td>0</td>
+              <td><span class="badge">—</span></td>
+              <td>—</td>
+              <td>2025-12-14</td>
+              <td><button class="btn btn-sm">重试</button></td>
+            </tr>
+            <tr>
+              <td><input type="checkbox"></td>
+              <td class="title-cell">
+                旧版考勤制度 v1.0
+                <div class="meta">已于 2025-09-01 下线</div>
+              </td>
+              <td>本地上传</td>
+              <td><span class="badge"><i class="dot"></i>已下线</span></td>
+              <td>19</td>
+              <td>0</td>
+              <td><span class="badge">—</span></td>
+              <td>2023-05-01 起<br><span style="font-size:11.5px;color:var(--muted)">2025-09-01 下线</span></td>
+              <td>2025-09-01</td>
+              <td><button class="btn btn-ghost btn-sm">⋯</button></td>
+            </tr>
+          </tbody>
+        </table>
+
+        <div class="card-foot">
+          <span>共 186 份文档 · 8,240 个分块 · 解析成功率 98.4%</span>
+          <div style="margin-left:auto;display:flex;gap:6px;align-items:center">
+            <button class="btn btn-sm" disabled>上一页</button><span class="badge outline">1 / 19</span><button class="btn btn-sm">下一页</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 文档详情 -->
+      <div class="card mt16">
+        <div class="card-hd">
+          <h3>文档详情 · 员工假期管理制度 v3.2</h3>
+          <span class="badge green">已就绪</span>
+          <span class="hint">版本 v5 · 2025-03-18 生效</span>
+          <div class="right">
+            <button class="btn btn-sm">重新解析</button>
+            <button class="btn btn-sm">下载原文</button>
+            <button class="btn btn-sm btn-danger">下线</button>
+          </div>
+        </div>
+        <div class="card-bd">
+          <div class="grid g2">
+            <div>
+              <div style="font-size:12px;color:var(--muted);margin-bottom:9px">分块预览（43）· 高亮为近 30 天被引用最多的片段</div>
+
+              <div class="chunk">
+                <div class="h"><span class="badge outline">#12</span><span>4.2 年假折算</span><span style="margin-left:auto">命中 312 次</span></div>
+                <div class="t">职工累计工作已满 12 个月的，当年度年休假按在本单位<em>剩余日历天数折算</em>，折算方法：（当年度在本单位剩余日历天数 ÷ 365）× 职工全年应当享受的年休假天数，不足 1 整天的部分不享受。</div>
+              </div>
+              <div class="chunk">
+                <div class="h"><span class="badge outline">#13</span><span>4.3 年假使用与结转</span><span style="margin-left:auto">命中 188 次</span></div>
+                <div class="t">年休假可跨 1 个自然年度结转，需在次年 3 月 31 日前使用完毕；<em>逾期未使用视为放弃</em>，不折算工资。</div>
+              </div>
+              <div class="chunk">
+                <div class="h"><span class="badge outline">#14</span><span>4.4 请假审批</span><span style="margin-left:auto">命中 96 次</span></div>
+                <div class="t">连续请假 3 天（含）以内由直属主管审批；超过 3 天需部门负责人审批；超过 10 天需 HRBP 复核。</div>
+              </div>
+              <div class="chunk" style="opacity:.6">
+                <div class="h"><span class="badge outline">#15</span><span>4.5 附则</span><span style="margin-left:auto">命中 4 次</span></div>
+                <div class="t">本制度自发布之日起执行，由人力资源部负责解释。原《假期管理规定 v2.1》同时废止。</div>
+              </div>
+            </div>
+
+            <div>
+              <div class="panel">
+                <div class="panel-hd"><h4>文档信息</h4></div>
+                <div class="panel-bd">
+                  <dl class="kv">
+                    <dt>知识库</dt><dd>全员制度库</dd>
+                    <dt>可见范围</dt><dd>全员（继承知识库，不可放宽）</dd>
+                    <dt>责任人</dt><dd>张岚</dd>
+                    <dt>来源</dt><dd>本地上传 · 制度_v3.2.docx</dd>
+                    <dt>解析</dt><dd>43/43 分块成功</dd>
+                    <dt>版本</dt><dd>v5（2025-03-18），可回看 v4</dd>
+                    <dt>时效</dt><dd>长期有效 · 巡检每 90 天</dd>
+                    <dt>效果</dt><dd>近 30 天命中 1,284 次 · 有帮助率 94%</dd>
+                  </dl>
+                </div>
+              </div>
+
+              <div class="panel">
+                <div class="panel-hd"><h4>问答效果（近 30 天）</h4></div>
+                <div class="panel-bd">
+                  <div style="display:flex;gap:18px;flex-wrap:wrap;font-size:12.5px">
+                    <div><div style="color:var(--muted);font-size:11.5px">被引用</div><b style="font-size:16px">1,284</b></div>
+                    <div><div style="color:var(--muted);font-size:11.5px">👍</div><b style="font-size:16px;color:var(--green)">612</b></div>
+                    <div><div style="color:var(--muted);font-size:11.5px">👎</div><b style="font-size:16px;color:var(--red)">39</b></div>
+                    <div><div style="color:var(--muted);font-size:11.5px">因它转人工</div><b style="font-size:16px">21</b></div>
+                  </div>
+                  <div class="notice info" style="margin-top:11px;font-size:12px;padding:9px 11px">
+                    <span>💡</span>
+                    <div>有 6 条差评集中在「4.3 年假结转」：用户希望看到「未休完如何处理」的例子。建议补充 1 个示例到该分块。</div>
+                  </div>
+                  <div style="display:flex;gap:7px;margin-top:10px">
+                    <button class="btn btn-sm">提交修改建议</button>
+                    <button class="btn btn-sm">查看相关会话</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="notice" style="font-size:12.5px">
+                <span>⚠️</span>
+                <div>下线该文档会影响 1,284 次/月的引用，并可能使 3 个高频问题失去依据。下线前建议先确认替代文档。</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div style="margin-top:14px;font-size:12px;color:var(--faint)">
+        原型说明：本页覆盖 PG-06 / PG-07 / PG-08。状态含「已就绪 / 部分失败（可仅用成功部分）/ 失败（给原因与重试）/ 已下线」；
+        危险操作（下线）需展示影响面并二次确认。
+      </div>
+    </div>
+  </div>
+</div>
+</body>
+</html>
