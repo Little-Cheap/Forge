@@ -1,0 +1,39 @@
+package com.forge.runtime.config;
+
+import com.forge.common.config.ForgeProperties;
+import com.forge.common.tenant.DevTenantContextResolver;
+import com.forge.common.tenant.TenantContextWebFilter;
+import com.forge.common.web.ForgeWebFluxExceptionHandler;
+import com.forge.common.web.RequestContextWebFilter;
+import org.apache.ibatis.plugin.Interceptor;
+import org.mybatis.spring.annotation.MapperScan;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Import;
+import org.springframework.core.annotation.Order;
+import org.springframework.web.server.WebFilter;
+
+/** 运行时 WebFlux 与持久化配置。 */
+@Configuration
+@MapperScan("com.forge.runtime")
+@Import(ForgeWebFluxExceptionHandler.class)
+public class RuntimeConfig {
+
+    @Bean
+    @Order(-200)
+    public WebFilter requestContextWebFilter() {
+        return new RequestContextWebFilter();
+    }
+
+    @Bean
+    @Order(-190)
+    public WebFilter tenantContextWebFilter(ForgeProperties properties) {
+        boolean devMode = properties.auth().mode() == ForgeProperties.Auth.Mode.dev;
+        return new TenantContextWebFilter(new DevTenantContextResolver(properties), devMode);
+    }
+
+    @Bean
+    public Interceptor tenantRlsInterceptor() {
+        return new com.forge.common.db.TenantRlsInterceptor();
+    }
+}

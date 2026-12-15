@@ -1,0 +1,85 @@
+server:
+  port: ${FORGE_RUNTIME_PORT:8082}
+  shutdown: graceful
+
+spring:
+  application:
+    name: forge-runtime
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  datasource:
+    url: ${FORGE_DB_URL:jdbc:postgresql://localhost:5432/forge}
+    username: ${FORGE_DB_USER:forge_runtime}
+    password: ${FORGE_DB_PASSWORD:forge_runtime_local}
+    hikari:
+      pool-name: forge-runtime-pool
+      maximum-pool-size: 20
+      minimum-idle: 2
+      connection-timeout: 5000
+  flyway:
+    enabled: true
+    schemas: rt,kb
+    default-schema: rt
+    table: flyway_schema_history
+    locations: classpath:db/migration/rt,classpath:db/migration/kb
+    create-schemas: false
+    validate-on-migrate: true
+  data:
+    redis:
+      host: ${FORGE_REDIS_HOST:localhost}
+      port: ${FORGE_REDIS_PORT:6379}
+      timeout: 2s
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+  global-config:
+    banner: false
+
+forge:
+  env: ${FORGE_ENV:local}
+  service: forge-runtime
+  auth:
+    mode: ${FORGE_AUTH_MODE:dev}
+  tenancy:
+    default-tenant-id: ${FORGE_DEFAULT_TENANT_ID:018f0000-0000-7000-8000-000000000001}
+    default-user-id: ${FORGE_DEFAULT_USER_ID:018f0000-0000-7000-8000-000000000101}
+    default-tenant-code: demo
+    default-roles: member
+  internal:
+    token: ${FORGE_INTERNAL_TOKEN:local-internal-token}
+  audit:
+    enabled: false
+  gateway:
+    base-url: ${FORGE_MODEL_GATEWAY_URL:http://localhost:8083}
+    timeout-ms: 3000
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: never
+  health:
+    livenessstate:
+      enabled: true
+    readinessstate:
+      enabled: true
+  tracing:
+    enabled: ${FORGE_TRACING_ENABLED:false}
+
+info:
+  app:
+    name: ${spring.application.name}
+    version: 0.1.0
+    env: ${forge.env}
+
+logging:
+  pattern:
+    console: "%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX} %-5level [%X{traceId:-}] [%X{tenantId:-}] [%X{requestId:-}] %logger{36} - %msg%n"
+  level:
+    com.forge: INFO

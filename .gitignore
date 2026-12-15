@@ -1,0 +1,12 @@
+target/
+.run/
+*.log
+*.pid
+
+.idea/
+*.iml
+.vscode/
+.DS_Store
+
+.env
+.env.local

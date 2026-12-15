@@ -1,0 +1,74 @@
+name: forge-local
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: forge-postgres
+    environment:
+      POSTGRES_DB: forge
+      POSTGRES_USER: forge_admin
+      POSTGRES_PASSWORD: forge_admin_local
+      TZ: UTC
+    ports:
+      - "5432:5432"
+    volumes:
+      - forge-pgdata:/var/lib/postgresql/data
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U forge_admin -d forge"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  redis:
+    image: redis:7.2-alpine
+    container_name: forge-redis
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - forge-redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  minio:
+    image: minio/minio:latest
+    container_name: forge-minio
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: forge_minio
+      MINIO_ROOT_PASSWORD: forge_minio_local
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - forge-miniodata:/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  minio-init:
+    image: minio/mc:latest
+    container_name: forge-minio-init
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      MC_HOST_loc: http://forge_minio:forge_minio_local@minio:9000
+    entrypoint:
+      - /bin/sh
+      - -c
+      - "mc mb -p loc/forge-local || true"
+
+volumes:
+  forge-pgdata:
+  forge-redisdata:
+  forge-miniodata:

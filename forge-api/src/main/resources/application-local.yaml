@@ -1,0 +1,9 @@
+# 本地开发专用：额外加载 demo 租户种子数据，并放开健康检查详情便于排障。
+spring:
+  flyway:
+    locations: classpath:db/migration/cp,classpath:db/migration/audit,classpath:db/seed
+
+management:
+  endpoint:
+    health:
+      show-details: always
