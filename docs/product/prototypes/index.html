@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Forge V1 原型总览</title>
+<link rel="stylesheet" href="assets/app.css">
+<style>
+  body { background: #f1f3f9; }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 28px 22px 60px; }
+  .sec-title { display: flex; align-items: baseline; gap: 10px; margin: 32px 0 14px; }
+  .sec-title h2 { font-size: 16px; }
+  .sec-title span { font-size: 12.5px; color: var(--muted); }
+  .foot-note { margin-top: 30px; font-size: 12px; color: var(--faint); line-height: 1.9; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="hero">
+    <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px">
+      <div class="brand-mark">F</div>
+      <div>
+        <div style="font-weight:700;font-size:15px">Forge</div>
+        <div style="font-size:11px;color:#8d99b5;letter-spacing:.1em">ENTERPRISE AGENT PLATFORM</div>
+      </div>
+      <span class="badge" style="margin-left:auto;background:rgba(255,255,255,.12);color:#d6ddf0">V1 原型 · 静态可预览</span>
+    </div>
+    <h1>知识问答 + 客服工单闭环</h1>
+    <p>V1 只做一件事：把「员工问不到答案」与「客服被重复问题淹没」连成一条可闭环、可审计、可度量的链路。以下 5 个页面覆盖主干路径，可直接点击进入。</p>
+    <div class="pills">
+      <span>带引用作答</span><span>无命中兜底</span><span>一键转工单</span><span>AI 摘要与建议回复</span>
+      <span>高风险审批</span><span>知识反哺</span><span>SLA 与质量看板</span>
+    </div>
+  </div>
+
+  <div class="sec-title"><h2>关键页面</h2><span>按用户路径排列：问 → 办 → 治 → 看</span></div>
+  <div class="grid g3">
+    <a class="proto-card" href="qa.html">
+      <div class="thumb">💬</div>
+      <h3>员工问答工作台</h3>
+      <p>多轮提问、逐条引用、置信度兜底、反馈与一键转工单。</p>
+      <div class="tags"><span class="badge brand">PG-01</span><span class="badge outline">提问者</span><span class="badge outline">Web / 飞书 / 企微</span></div>
+    </a>
+    <a class="proto-card" href="tickets.html">
+      <div class="thumb">🗂️</div>
+      <h3>客服工单工作台</h3>
+      <p>队列与我的待办、SLA 倒计时、超时高亮、批量领取与筛选。</p>
+      <div class="tags"><span class="badge brand">PG-03</span><span class="badge outline">坐席</span><span class="badge outline">主管</span></div>
+    </a>
+    <a class="proto-card" href="ticket-detail.html">
+      <div class="thumb">🧾</div>
+      <h3>工单详情</h3>
+      <p>AI 摘要、推荐知识、建议回复、风险审批、解决与重开。</p>
+      <div class="tags"><span class="badge brand">PG-04</span><span class="badge outline">坐席</span><span class="badge outline">审批</span></div>
+    </a>
+    <a class="proto-card" href="knowledge.html">
+      <div class="thumb">📚</div>
+      <h3>知识库管理</h3>
+      <p>可见范围、解析状态与进度、分块预览、命中效果、过期巡检。</p>
+      <div class="tags"><span class="badge brand">PG-06/07/08</span><span class="badge outline">租户管理员</span></div>
+    </a>
+    <a class="proto-card" href="dashboard.html">
+      <div class="thumb">📈</div>
+      <h3>质量看板</h3>
+      <p>好评率、转人工率、一次解决率、SLA、知识缺口榜与成本。</p>
+      <div class="tags"><span class="badge brand">PG-13</span><span class="badge outline">主管</span><span class="badge outline">管理员</span></div>
+    </a>
+    <div class="proto-card" style="background:#fbfcff;border-style:dashed;box-shadow:none">
+      <div class="thumb" style="background:#fff;color:#c3cbd9">＋</div>
+      <h3>V1 未覆盖（后续期次）</h3>
+      <p>Agent 配置、渠道绑定、评测发布、审计日志：设计与本套页面同源，P1 内按同一规范延展。</p>
+      <div class="tags"><span class="badge outline">PG-10/11/12/14</span></div>
+    </div>
+  </div>
+
+  <div class="sec-title"><h2>设计要点</h2><span>为什么这样设计</span></div>
+  <div class="grid g2">
+    <div class="card"><div class="card-hd"><h3>把「可信」做成可见的界面</h3></div><div class="card-bd">
+      <ul class="note-list">
+        <li><span class="idx">01</span><span>每个结论后可点击的引用上标，引用卡展示文档名、片段与更新时间；过期文档直接标注「可能过时」。</span></li>
+        <li><span class="idx">02</span><span>检索不到就明确说不知道，并给转人工入口——宁可不答，也不猜。</span></li>
+        <li><span class="idx">03</span><span>建议回复永远进入编辑器而不是直接发送；高风险回复按钮变为「提交审批」，并说明判定原因。</span></li>
+      </ul>
+    </div></div>
+    <div class="card"><div class="card-hd"><h3>把「效率」做进坐席的动线</h3></div><div class="card-bd">
+      <ul class="note-list">
+        <li><span class="idx">01</span><span>三栏结构固定：左看上下文、中做回复、右看 AI 辅助，不用来回跳页。</span></li>
+        <li><span class="idx">02</span><span>工作台默认按 SLA 剩余时间排序，超时行整行标红，一眼知道先处理谁。</span></li>
+        <li><span class="idx">03</span><span>解决时必须选择解决方式，保证「一次解决率」有真实口径，而不是随手关单。</span></li>
+      </ul>
+    </div></div>
+    <div class="card"><div class="card-hd"><h3>把「治理」做成日常动作</h3></div><div class="card-bd">
+      <ul class="note-list">
+        <li><span class="idx">01</span><span>知识库卡片直接暴露健康度与责任人，谁该处理一目了然。</span></li>
+        <li><span class="idx">02</span><span>解析失败必须给原因（加密/扫描件/超限）与重试，不允许只显示「失败」。</span></li>
+        <li><span class="idx">03</span><span>缺口榜 → 一键建草稿 → 审核上线 → 自动进评测集，形成闭环。</span></li>
+      </ul>
+    </div></div>
+    <div class="card"><div class="card-hd"><h3>状态与异常均有明确表现</h3></div><div class="card-bd">
+      <ul class="note-list">
+        <li><span class="idx">01</span><span>空态说明「为什么空 + 下一步做什么」；权限态置灰并说明缺哪个角色。</span></li>
+        <li><span class="idx">02</span><span>工单 8 态、文档 6 态、审批 4 态在页面用统一视觉语言表达（色 + 文案，不只靠颜色）。</span></li>
+        <li><span class="idx">03</span><span>危险操作（下线文档、回滚发布）二次确认并展示影响面。</span></li>
+      </ul>
+    </div></div>
+  </div>
+
+  <div class="sec-title"><h2>视觉基线</h2><span>前端可直接沿用</span></div>
+  <div class="card"><div class="card-bd">
+    <div class="swatches">
+      <div class="sw"><div class="c" style="background:#4f46e5"></div><div class="l">品牌 #4F46E5</div></div>
+      <div class="sw"><div class="c" style="background:#0e9f6e"></div><div class="l">成功 #0E9F6E</div></div>
+      <div class="sw"><div class="c" style="background:#c2740b"></div><div class="l">警示 #C2740B</div></div>
+      <div class="sw"><div class="c" style="background:#d92d20"></div><div class="l">危险 #D92D20</div></div>
+      <div class="sw"><div class="c" style="background:#1f6feb"></div><div class="l">信息 #1F6FEB</div></div>
+      <div class="sw"><div class="c" style="background:#0d1526"></div><div class="l">侧栏 #0D1526</div></div>
+      <div class="sw"><div class="c" style="background:#f5f7fb;border-color:#e5e9f2"></div><div class="l">底色 #F5F7FB</div></div>
+    </div>
+    <div style="font-size:12.5px;color:var(--muted);margin-top:14px;line-height:1.9">
+      字号：正文 13–14px / 页标题 21px / 指标 25px；圆角 12px（卡片）与 9px（控件）；
+      行高 1.6；表格行高 44px。所有状态同时用「颜色 + 文案」表达，不单纯依赖颜色。
+    </div>
+  </div></div>
+
+  <div class="foot-note">
+    原型为静态 HTML，仅用于对齐信息密度、交互结构与状态表达，不含真实逻辑与后端能力。<br>
+    完整规则见 <a href="../04-v1-detailed-design.md">V1 详设</a>、<a href="../03-roadmap.md">分期路线</a>、<a href="../01-capability-map.md">能力地图</a>。
+  </div>
+</div>
+</body>
+</html>

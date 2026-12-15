@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>工单工作台 · Forge</title>
+<link rel="stylesheet" href="assets/app.css">
+</head>
+<body>
+<div class="app">
+
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-mark">F</div>
+      <div>
+        <div class="brand-name">Forge</div>
+        <div class="brand-sub">Agent Platform</div>
+      </div>
+    </div>
+    <div class="tenant">🏢 <b>示例科技</b><span class="env">生产</span></div>
+    <nav class="nav">
+      <div class="nav-group">业务</div>
+      <a href="qa.html"><span class="ico">💬</span>问答</a>
+      <a href="tickets.html" class="active"><span class="ico">🗂️</span>工单<span class="tag">12</span></a>
+      <div class="nav-group">知识</div>
+      <a href="knowledge.html"><span class="ico">📚</span>知识库</a>
+      <a href="#"><span class="ico">🧩</span>Agent 工作室</a>
+      <a href="#"><span class="ico">🔌</span>渠道</a>
+      <div class="nav-group">洞察</div>
+      <a href="dashboard.html"><span class="ico">📈</span>质量看板</a>
+      <a href="#"><span class="ico">🧪</span>评测与发布</a>
+      <div class="nav-group">后续期次</div>
+      <a href="#" class="disabled"><span class="ico">📊</span>报表<span class="tag">P2</span></a>
+      <a href="#" class="disabled"><span class="ico">⚡</span>应用生成<span class="tag">P3</span></a>
+      <a href="#" class="disabled"><span class="ico">👥</span>智能体团队<span class="tag">P4</span></a>
+      <a href="#" class="disabled"><span class="ico">🛠️</span>跨系统编排<span class="tag">P5</span></a>
+      <div class="nav-group">原型</div>
+      <a href="index.html"><span class="ico">◧</span>原型总览</a>
+    </nav>
+    <div class="side-foot">
+      V1 静态原型<br>
+      <a href="../04-v1-detailed-design.md">查看 V1 详设 →</a>
+    </div>
+  </aside>
+
+  <div class="main">
+    <header class="topbar">
+      <div class="crumb">客服 <span>/</span> <b>工单工作台</b></div>
+      <div class="top-search">🔍 搜索工单号、标题、提交人</div>
+      <div class="top-actions">
+        <button class="icon-btn" title="通知">🔔</button>
+        <div class="avatar">周</div>
+      </div>
+    </header>
+
+    <div class="content">
+      <div class="page-head">
+        <div>
+          <h1>工单工作台</h1>
+          <div class="sub">按 SLA 剩余时间排序，超时工单已置顶标红。AI 摘要与建议回复在工单详情右栏。</div>
+        </div>
+        <div class="page-actions">
+          <button class="btn">批量领取</button>
+          <button class="btn">导出</button>
+          <button class="btn btn-primary">＋ 新建工单</button>
+        </div>
+      </div>
+
+      <div class="grid g4 mb8">
+        <div class="stat"><div class="k">我的待办</div><div class="v">12</div><div class="d">其中 P1 高优 3 张</div></div>
+        <div class="stat"><div class="k">已超时</div><div class="v" style="color:var(--red)">3</div><div class="d down">较昨日 +1 · 已通知主管</div></div>
+        <div class="stat"><div class="k">今日解决</div><div class="v">27</div><div class="d up">一次解决率 64%</div></div>
+        <div class="stat"><div class="k">平均首次响应</div><div class="v">12<small> 分钟</small></div><div class="d up">SLA 目标 ≤ 30 分钟</div></div>
+      </div>
+
+      <div class="grid aside-left">
+
+        <div class="card">
+          <div class="card-hd"><h3>队列</h3></div>
+          <div class="conv-list">
+            <div class="conv active">
+              <div class="t">我的待办 <span style="float:right;color:var(--brand-ink)">12</span></div>
+              <div class="m">指派给我或我组的</div>
+            </div>
+            <div class="conv">
+              <div class="t">未指派 <span style="float:right">6</span></div>
+              <div class="m">先进先出，可按优先级抢单</div>
+            </div>
+            <div class="conv">
+              <div class="t">我的组 · HR 共享服务 <span style="float:right">8</span></div>
+              <div class="m">含组内他人处理中</div>
+            </div>
+            <div class="conv">
+              <div class="t">已超时 <span style="float:right;color:var(--red)">3</span></div>
+              <div class="m">超 SLA 未响应或未解决</div>
+            </div>
+            <div class="conv">
+              <div class="t">待我审批 <span style="float:right">2</span></div>
+              <div class="m">高风险回复外发</div>
+            </div>
+            <div class="conv">
+              <div class="t">全部工单</div>
+              <div class="m">按权限过滤</div>
+            </div>
+          </div>
+          <div class="card-foot">SLA：P0 30 分 / P1 2 时 / P2 8 时 / P3 24 时</div>
+        </div>
+
+        <div class="card">
+          <div class="card-hd">
+            <h3>工单列表</h3>
+            <span class="badge outline">已应用 2 个筛选</span>
+            <div class="right">
+              <select class="input btn-sm" style="height:30px;width:118px;font-size:12px"><option>状态：进行中</option></select>
+              <select class="input btn-sm" style="height:30px;width:112px;font-size:12px"><option>优先级：全部</option></select>
+              <select class="input btn-sm" style="height:30px;width:110px;font-size:12px"><option>来源：全部</option></select>
+              <button class="btn btn-sm">更多筛选</button>
+            </div>
+          </div>
+
+          <table class="table">
+            <thead>
+              <tr>
+                <th style="width:34px"><input type="checkbox"></th>
+                <th>工单</th>
+                <th style="width:76px">类型</th>
+                <th style="width:70px">优先级</th>
+                <th style="width:92px">状态</th>
+                <th style="width:88px">提交人</th>
+                <th style="width:88px">处理人</th>
+                <th style="width:122px">SLA 剩余</th>
+                <th style="width:104px">更新时间</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr class="row-danger">
+                <td><input type="checkbox"></td>
+                <td class="title-cell">
+                  <a href="ticket-detail.html">员工反馈系统登录后白屏</a>
+                  <div class="meta">#T-20476 · 来源：飞书 · 🤖 已生成摘要</div>
+                </td>
+                <td>故障</td>
+                <td><span class="pri p0">P0</span></td>
+                <td><span class="badge red"><i class="dot"></i>待处理</span></td>
+                <td>王越</td>
+                <td>—</td>
+                <td><span class="sla">超时 42 分钟</span></td>
+                <td>3 分钟前</td>
+              </tr>
+              <tr>
+                <td><input type="checkbox"></td>
+                <td class="title-cell">
+                  <a href="ticket-detail.html">试用期转正后福利假按比例折算吗</a>
+                  <div class="meta">#T-20481 · 来源：Web 问答 · 🤖 建议回复待审</div>
+                </td>
+                <td>咨询</td>
+                <td><span class="pri p2">P2</span></td>
+                <td><span class="badge amber"><i class="dot"></i>待审批</span></td>
+                <td>林晓</td>
+                <td>周敏</td>
+                <td><span class="sla warn">3 小时 12 分</span></td>
+                <td>5 分钟前</td>
+              </tr>
+              <tr>
+                <td><input type="checkbox"></td>
+                <td class="title-cell">
+                  <a href="ticket-detail.html">发票抬头填错，需要重开专票</a>
+                  <div class="meta">#T-20479 · 来源：企微 · 🤖 已生成摘要</div>
+                </td>
+                <td>需求</td>
+                <td><span class="pri p1">P1</span></td>
+                <td><span class="badge blue"><i class="dot"></i>处理中</span></td>
+                <td>陈力</td>
+                <td>周敏</td>
+                <td><span class="sla warn">1 小时 05 分</span></td>
+                <td>18 分钟前</td>
+              </tr>
+              <tr>
+                <td><input type="checkbox"></td>
+                <td class="title-cell">
+                  <a href="ticket-detail.html">批量导入成员提示模板格式错误</a>
+                  <div class="meta">#T-20475 · 来源：手工创建 · 无 AI 参与</div>
+                </td>
+                <td>故障</td>
+                <td><span class="pri p1">P1</span></td>
+                <td><span class="badge blue"><i class="dot"></i>处理中</span></td>
+                <td>赵一鸣</td>
+                <td>李维</td>
+                <td><span class="sla ok">4 小时 40 分</span></td>
+                <td>35 分钟前</td>
+              </tr>
+              <tr>
+                <td><input type="checkbox"></td>
+                <td class="title-cell">
+                  <a href="ticket-detail.html">希望增加远程办公申请入口</a>
+                  <div class="meta">#T-20468 · 来源：Web 问答 · 🤖 已关联 2 篇知识</div>
+                </td>
+                <td>需求</td>
+                <td><span class="pri p3">P3</span></td>
+                <td><span class="badge"><i class="dot"></i>待确认</span></td>
+                <td>孙倩</td>
+                <td>周敏</td>
+                <td><span class="sla ok">12 小时</span></td>
+                <td>1 小时前</td>
+              </tr>
+              <tr>
+                <td><input type="checkbox"></td>
+                <td class="title-cell">
+                  <a href="ticket-detail.html">出差住宿标准是否有更新</a>
+                  <div class="meta">#T-20455 · 来源：飞书 · 🤖 建议已采纳</div>
+                </td>
+                <td>咨询</td>
+                <td><span class="pri p2">P2</span></td>
+                <td><span class="badge green"><i class="dot"></i>已解决</span></td>
+                <td>黄睿</td>
+                <td>李维</td>
+                <td><span class="sla ok">—</span></td>
+                <td>昨天 17:42</td>
+              </tr>
+              <tr>
+                <td><input type="checkbox"></td>
+                <td class="title-cell">
+                  <a href="ticket-detail.html">重复提交：无法上传附件</a>
+                  <div class="meta">#T-20441 · 已合并至 #T-20439</div>
+                </td>
+                <td>故障</td>
+                <td><span class="pri p3">P3</span></td>
+                <td><span class="badge"><i class="dot"></i>已关闭</span></td>
+                <td>吴桐</td>
+                <td>李维</td>
+                <td><span class="sla ok">—</span></td>
+                <td>昨天 11:20</td>
+              </tr>
+            </tbody>
+          </table>
+
+          <div class="card-foot">
+            <span>已选 0 项 · 共 34 张工单</span>
+            <div style="margin-left:auto;display:flex;gap:6px;align-items:center">
+              <button class="btn btn-sm" disabled>上一页</button>
+              <span class="badge outline">1 / 5</span>
+              <button class="btn btn-sm">下一页</button>
+            </div>
+          </div>
+        </div>
+
+      </div>
+
+      <div style="margin-top:14px;font-size:12px;color:var(--faint)">
+        原型说明：本页覆盖 PG-03。状态含「超时置顶 / 待审批 / 处理中 / 待确认 / 已解决 / 已关闭（合并）」；
+        批量操作仅在勾选后可用，导出需二次确认并写审计。
+      </div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

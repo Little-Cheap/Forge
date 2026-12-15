@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>质量看板 · Forge</title>
+<link rel="stylesheet" href="assets/app.css">
+<style>
+  .chart-wrap { padding: 6px 4px 0; }
+  .axis { font-size: 10.5px; fill: #94a3b8; }
+  .gl { stroke: #eef1f7; stroke-width: 1; }
+  .cost-row { display: grid; grid-template-columns: 92px 1fr 54px; gap: 10px; align-items: center; font-size: 12.5px; padding: 6px 0; }
+  .cost-row .track { height: 8px; background: var(--slate-soft); border-radius: 99px; overflow: hidden; }
+  .cost-row .track i { display: block; height: 100%; border-radius: 99px; background: var(--brand); }
+  .cost-row .v { text-align: right; color: var(--ink-2); font-weight: 600; }
+  .qa-sample { display: flex; gap: 9px; padding: 9px 0; border-bottom: 1px dashed var(--line-2); font-size: 12.5px; }
+  .qa-sample:last-child { border-bottom: 0; }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-mark">F</div>
+      <div>
+        <div class="brand-name">Forge</div>
+        <div class="brand-sub">Agent Platform</div>
+      </div>
+    </div>
+    <div class="tenant">🏢 <b>示例科技</b><span class="env">生产</span></div>
+    <nav class="nav">
+      <div class="nav-group">业务</div>
+      <a href="qa.html"><span class="ico">💬</span>问答</a>
+      <a href="tickets.html"><span class="ico">🗂️</span>工单<span class="tag">12</span></a>
+      <div class="nav-group">知识</div>
+      <a href="knowledge.html"><span class="ico">📚</span>知识库</a>
+      <a href="#"><span class="ico">🧩</span>Agent 工作室</a>
+      <a href="#"><span class="ico">🔌</span>渠道</a>
+      <div class="nav-group">洞察</div>
+      <a href="dashboard.html" class="active"><span class="ico">📈</span>质量看板</a>
+      <a href="#"><span class="ico">🧪</span>评测与发布</a>
+      <div class="nav-group">后续期次</div>
+      <a href="#" class="disabled"><span class="ico">📊</span>报表<span class="tag">P2</span></a>
+      <a href="#" class="disabled"><span class="ico">⚡</span>应用生成<span class="tag">P3</span></a>
+      <a href="#" class="disabled"><span class="ico">👥</span>智能体团队<span class="tag">P4</span></a>
+      <a href="#" class="disabled"><span class="ico">🛠️</span>跨系统编排<span class="tag">P5</span></a>
+      <div class="nav-group">原型</div>
+      <a href="index.html"><span class="ico">◧</span>原型总览</a>
+    </nav>
+    <div class="side-foot">
+      V1 静态原型<br>
+      <a href="../04-v1-detailed-design.md">查看 V1 详设 →</a>
+    </div>
+  </aside>
+
+  <div class="main">
+    <header class="topbar">
+      <div class="crumb">洞察 <span>/</span> <b>质量看板</b></div>
+      <div class="top-search">🔍 搜索指标、会话</div>
+      <div class="top-actions">
+        <button class="icon-btn" title="通知">🔔</button>
+        <div class="avatar">张</div>
+      </div>
+    </header>
+
+    <div class="content">
+      <div class="page-head">
+        <div>
+          <h1>质量看板</h1>
+          <div class="sub">试点期（近 7 天）· 指标口径见页面底部说明，所有数值可下钻到会话与工单。</div>
+        </div>
+        <div class="page-actions">
+          <select class="input" style="width:132px"><option>近 7 天</option><option>近 30 天</option><option>本季度</option></select>
+          <select class="input" style="width:150px"><option>渠道：全部</option><option>Web</option><option>飞书</option><option>企微</option></select>
+          <button class="btn">导出</button>
+        </div>
+      </div>
+
+      <div class="grid g4">
+        <div class="stat"><div class="k">问答会话</div><div class="v">3,842</div><div class="d up">+12.4% 环比</div></div>
+        <div class="stat"><div class="k">答案好评率</div><div class="v">82.4<small>%</small></div><div class="d up">目标 ≥ 80% · 达标</div></div>
+        <div class="stat"><div class="k">转人工率</div><div class="v">18.6<small>%</small></div><div class="d up">目标 ≤ 25% · 达标</div></div>
+        <div class="stat"><div class="k">工单一次解决率</div><div class="v">63<small>%</small></div><div class="d up">目标 ≥ 60% · 达标</div></div>
+      </div>
+      <div class="grid g4 mt16">
+        <div class="stat"><div class="k">SLA 达成率</div><div class="v">91<small>%</small></div><div class="d">目标 ≥ 90% · 3 张超时</div></div>
+        <div class="stat"><div class="k">AI 参与率</div><div class="v">78<small>%</small></div><div class="d">有摘要或建议回复的工单占比</div></div>
+        <div class="stat"><div class="k">建议回复采纳率</div><div class="v">46<small>%</small></div><div class="d up">目标 ≥ 40% · 达标</div></div>
+        <div class="stat"><div class="k">本周 AI 成本</div><div class="v">¥ 1,284</div><div class="d">预算 ¥2,000 · 余 35.8%</div></div>
+      </div>
+
+      <div class="grid g2 mt16">
+        <div class="card">
+          <div class="card-hd">
+            <h3>好评率趋势</h3>
+            <span class="hint">近 7 天 · 仅统计有反馈的答案</span>
+            <div class="right legend"><span><i style="background:#4f46e5"></i>好评率</span><span><i style="background:#cbd5e1"></i>目标线 80%</span></div>
+          </div>
+          <div class="card-bd chart-wrap">
+            <svg class="chart" viewBox="0 0 660 170" preserveAspectRatio="none" style="height:170px">
+              <line class="gl" x1="45" y1="20" x2="630" y2="20"></line>
+              <line class="gl" x1="45" y1="60" x2="630" y2="60"></line>
+              <line class="gl" x1="45" y1="100" x2="630" y2="100"></line>
+              <line class="gl" x1="45" y1="140" x2="630" y2="140"></line>
+              <line x1="45" y1="60" x2="630" y2="60" stroke="#cbd5e1" stroke-width="1.5" stroke-dasharray="5 4"></line>
+              <text class="axis" x="10" y="24">90%</text>
+              <text class="axis" x="10" y="64">80%</text>
+              <text class="axis" x="10" y="104">70%</text>
+              <text class="axis" x="10" y="144">60%</text>
+              <path d="M45,76 L142,68 L239,72 L336,60 L433,56 L530,52 L627,50 L627,140 L45,140 Z" fill="#4f46e5" opacity=".08"></path>
+              <polyline points="45,76 142,68 239,72 336,60 433,56 530,52 627,50" fill="none" stroke="#4f46e5" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"></polyline>
+              <circle cx="627" cy="50" r="4.5" fill="#4f46e5" stroke="#fff" stroke-width="2"></circle>
+              <text class="axis" x="45" y="160">12-09</text>
+              <text class="axis" x="142" y="160">12-10</text>
+              <text class="axis" x="239" y="160">12-11</text>
+              <text class="axis" x="336" y="160">12-12</text>
+              <text class="axis" x="433" y="160">12-13</text>
+              <text class="axis" x="530" y="160">12-14</text>
+              <text class="axis" x="607" y="160">今天</text>
+            </svg>
+            <div style="font-size:11.5px;color:var(--muted);margin-top:2px">12-11 出现回落：当日新增 1 份扫描版文档解析失败，导致 3 条高频问题失去依据（已修复）。</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-hd">
+            <h3>工单量与 AI 参与</h3>
+            <span class="hint">近 7 天 · 柱为工单量</span>
+            <div class="right legend"><span><i style="background:#a5b4fc"></i>工单量</span></div>
+          </div>
+          <div class="card-bd chart-wrap">
+            <svg class="chart" viewBox="0 0 660 170" preserveAspectRatio="none" style="height:170px">
+              <line class="gl" x1="45" y1="140" x2="630" y2="140"></line>
+              <line class="gl" x1="45" y1="100" x2="630" y2="100"></line>
+              <line class="gl" x1="45" y1="60" x2="630" y2="60"></line>
+              <text class="axis" x="10" y="144">0</text>
+              <text class="axis" x="4" y="104">20</text>
+              <text class="axis" x="4" y="64">40</text>
+              <rect x="55" y="76" width="44" height="64" rx="5" fill="#a5b4fc"></rect>
+              <rect x="133" y="58" width="44" height="82" rx="5" fill="#a5b4fc"></rect>
+              <rect x="211" y="64" width="44" height="76" rx="5" fill="#a5b4fc"></rect>
+              <rect x="289" y="48" width="44" height="92" rx="5" fill="#a5b4fc"></rect>
+              <rect x="367" y="36" width="44" height="104" rx="5" fill="#4f46e5"></rect>
+              <rect x="445" y="82" width="44" height="58" rx="5" fill="#a5b4fc"></rect>
+              <rect x="523" y="72" width="44" height="68" rx="5" fill="#a5b4fc"></rect>
+              <text class="axis" x="55" y="160">12-09</text>
+              <text class="axis" x="133" y="160">12-10</text>
+              <text class="axis" x="211" y="160">12-11</text>
+              <text class="axis" x="289" y="160">12-12</text>
+              <text class="axis" x="367" y="160">12-13</text>
+              <text class="axis" x="445" y="160">12-14</text>
+              <text class="axis" x="523" y="160">今天</text>
+            </svg>
+            <div style="font-size:11.5px;color:var(--muted);margin-top:2px">12-13 峰值 52 张：与年度绩效沟通启动相关，其中 61% 由知识问答直接解决，未进工单。</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid g2 mt16">
+        <div class="card">
+          <div class="card-hd">
+            <h3>知识缺口榜</h3>
+            <span class="hint">无命中 / 低置信聚合 · 近 7 天</span>
+            <div class="right"><button class="btn btn-sm">批量建草稿</button></div>
+          </div>
+          <div class="card-bd" style="padding:8px 16px 12px">
+            <div class="gap-row"><span class="rank">1</span><span>转正当月福利假是否按比例折算</span><span class="badge amber">47 次</span><a class="btn btn-sm" href="#">建草稿</a></div>
+            <div class="gap-row"><span class="rank">2</span><span>远程办公申请条件与审批人</span><span class="badge amber">39 次</span><a class="btn btn-sm" href="#">建草稿</a></div>
+            <div class="gap-row"><span class="rank">3</span><span>供应商付款账期是多久</span><span class="badge amber">28 次</span><a class="btn btn-sm" href="#">建草稿</a></div>
+            <div class="gap-row"><span class="rank">4</span><span>年度体检能否带家属</span><span class="badge">19 次</span><a class="btn btn-sm" href="#">建草稿</a></div>
+            <div class="gap-row"><span class="rank">5</span><span>加班调休有效期如何计算</span><span class="badge">17 次</span><a class="btn btn-sm" href="#">建草稿</a></div>
+            <div class="gap-row"><span class="rank">6</span><span>离职当月社保是否继续缴纳</span><span class="badge">12 次</span><a class="btn btn-sm" href="#">建草稿</a></div>
+            <div style="font-size:11.5px;color:var(--faint);padding-top:10px">缺口 Top 6 共 162 次，占本周无命中总量 63%。建议优先补 1、2 两条。</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-hd"><h3>差评归因</h3><span class="hint">近 7 天 · 共 214 条负反馈</span></div>
+          <div class="card-bd">
+            <div class="cost-row"><span>内容不准确</span><span class="track"><i style="width:38%;background:#d92d20"></i></span><span class="v">38%</span></div>
+            <div class="cost-row"><span>答案不完整</span><span class="track"><i style="width:27%;background:#c2740b"></i></span><span class="v">27%</span></div>
+            <div class="cost-row"><span>内容过时</span><span class="track"><i style="width:21%;background:#c2740b"></i></span><span class="v">21%</span></div>
+            <div class="cost-row"><span>答非所问</span><span class="track"><i style="width:14%;background:#64748b"></i></span><span class="v">14%</span></div>
+            <div class="notice info" style="margin-top:12px;font-size:12px;padding:9px 11px">
+              <span>💡</span>
+              <div>「内容过时」的 21% 中有 34 条来自同一份 2024 年制度（已于本季度更新）。建议下线旧版并重新指向新文档。</div>
+            </div>
+            <div style="margin-top:10px"><button class="btn btn-sm">查看相关会话</button></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid g2 mt16">
+        <div class="card">
+          <div class="card-hd"><h3>成本归因</h3><span class="hint">本周 ¥1,284 · 与账单偏差 1.2%</span></div>
+          <div class="card-bd">
+            <div style="font-size:11.5px;color:var(--muted);margin-bottom:6px">按 Agent</div>
+            <div class="cost-row"><span>知识问答</span><span class="track"><i style="width:62%"></i></span><span class="v">62%</span></div>
+            <div class="cost-row"><span>工单摘要</span><span class="track"><i style="width:24%"></i></span><span class="v">24%</span></div>
+            <div class="cost-row"><span>建议回复</span><span class="track"><i style="width:14%"></i></span><span class="v">14%</span></div>
+            <div style="font-size:11.5px;color:var(--muted);margin:14px 0 6px">按渠道</div>
+            <div class="cost-row"><span>Web</span><span class="track"><i style="width:55%;background:#a5b4fc"></i></span><span class="v">55%</span></div>
+            <div class="cost-row"><span>飞书</span><span class="track"><i style="width:32%;background:#a5b4fc"></i></span><span class="v">32%</span></div>
+            <div class="cost-row"><span>企微</span><span class="track"><i style="width:13%;background:#a5b4fc"></i></span><span class="v">13%</span></div>
+            <div class="card-foot" style="margin:12px -16px -16px;border-radius:0 0 12px 12px">
+              单次问答平均 ¥0.11 · 工单平均 ¥0.03 · 预算告警阈值 80%
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-hd"><h3>主管质检抽样</h3><span class="hint">每周自动抽 20 条会话 + 10 张工单</span><div class="right"><button class="btn btn-sm">去质检</button></div></div>
+          <div class="card-bd" style="padding:8px 16px 12px">
+            <div class="qa-sample">
+              <span class="badge amber">待复核</span>
+              <div style="min-width:0">
+                <div style="font-weight:600">「年假可以跨年结转吗」· 答案引用了 2 篇文档</div>
+                <div style="color:var(--muted);font-size:11.5px">疑点：两篇文档对结转期限表述不一致（次年 3/31 vs 12/31）</div>
+              </div>
+            </div>
+            <div class="qa-sample">
+              <span class="badge green">已通过</span>
+              <div style="min-width:0">
+                <div style="font-weight:600">#T-20455 出差住宿标准 · 建议回复被采纳</div>
+                <div style="color:var(--muted);font-size:11.5px">评价 👍，答复与制度一致</div>
+              </div>
+            </div>
+            <div class="qa-sample">
+              <span class="badge red">需处理</span>
+              <div style="min-width:0">
+                <div style="font-weight:600">「离职当月社保」· AI 明确说不知道并转人工</div>
+                <div style="color:var(--muted);font-size:11.5px">正确拒答，但缺口已存在 3 周未补</div>
+              </div>
+            </div>
+            <div style="font-size:11.5px;color:var(--faint);padding-top:9px">质检结论会回流为评测集用例，形成「线上 → 评测 → 发布门禁」闭环。</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card mt16">
+        <div class="card-hd"><h3>指标口径</h3><span class="hint">与 V1 详设 §9 一致，改动需同步验收表</span></div>
+        <div class="card-bd" style="font-size:12.5px;color:var(--ink-2)">
+          <div class="grid g2">
+            <ul class="note-list">
+              <li><span class="idx">好评率</span><span>👍 ÷（👍+👎），仅统计有反馈答案，无反馈不计入分母。</span></li>
+              <li><span class="idx">转人工率</span><span>转人工或转工单的会话数 ÷ 总会话数，用户主动点「人工」也计入。</span></li>
+              <li><span class="idx">一次解决率</span><span>首次处理即解决且 48h 内未重开的工单 ÷ 已解决工单，剔除无效关闭与重复单。</span></li>
+            </ul>
+            <ul class="note-list">
+              <li><span class="idx">SLA 达成率</span><span>承诺时限内完成的工单 ÷ 应达标工单，客户原因挂起时长可扣除并需记录。</span></li>
+              <li><span class="idx">采纳率</span><span>采纳或轻度编辑后发送数 ÷ 建议生成数，生成失败不计入。</span></li>
+              <li><span class="idx">成本</span><span>按 Agent/渠道拆分，日成本与供应商账单连续比对，偏差 &gt; 2% 触发核查。</span></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <div style="margin-top:14px;font-size:12px;color:var(--faint)">
+        原型说明：本页覆盖 PG-13。所有指标均可下钻；口径说明常驻页面底部，避免「看板数字打架」。
+      </div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

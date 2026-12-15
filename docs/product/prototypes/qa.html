@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>问答工作台 · Forge</title>
+<link rel="stylesheet" href="assets/app.css">
+</head>
+<body>
+<div class="app">
+
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-mark">F</div>
+      <div>
+        <div class="brand-name">Forge</div>
+        <div class="brand-sub">Agent Platform</div>
+      </div>
+    </div>
+    <div class="tenant">🏢 <b>示例科技</b><span class="env">生产</span></div>
+    <nav class="nav">
+      <div class="nav-group">业务</div>
+      <a href="qa.html" class="active"><span class="ico">💬</span>问答</a>
+      <a href="tickets.html"><span class="ico">🗂️</span>工单<span class="tag">12</span></a>
+      <div class="nav-group">知识</div>
+      <a href="knowledge.html"><span class="ico">📚</span>知识库</a>
+      <a href="#"><span class="ico">🧩</span>Agent 工作室</a>
+      <a href="#"><span class="ico">🔌</span>渠道</a>
+      <div class="nav-group">洞察</div>
+      <a href="dashboard.html"><span class="ico">📈</span>质量看板</a>
+      <a href="#"><span class="ico">🧪</span>评测与发布</a>
+      <div class="nav-group">后续期次</div>
+      <a href="#" class="disabled"><span class="ico">📊</span>报表<span class="tag">P2</span></a>
+      <a href="#" class="disabled"><span class="ico">⚡</span>应用生成<span class="tag">P3</span></a>
+      <a href="#" class="disabled"><span class="ico">👥</span>智能体团队<span class="tag">P4</span></a>
+      <a href="#" class="disabled"><span class="ico">🛠️</span>跨系统编排<span class="tag">P5</span></a>
+      <div class="nav-group">原型</div>
+      <a href="index.html"><span class="ico">◧</span>原型总览</a>
+    </nav>
+    <div class="side-foot">
+      V1 静态原型<br>
+      <a href="../04-v1-detailed-design.md">查看 V1 详设 →</a>
+    </div>
+  </aside>
+
+  <div class="main">
+    <header class="topbar">
+      <div class="crumb">工作台 <span>/</span> <b>问答</b></div>
+      <div class="top-search">🔍 搜索知识、工单号、会话</div>
+      <div class="top-actions">
+        <button class="icon-btn" title="通知">🔔</button>
+        <div class="avatar">林</div>
+      </div>
+    </header>
+
+    <div class="content">
+      <div class="page-head">
+        <div>
+          <h1>问答</h1>
+          <div class="sub">答案只基于你可访问的知识库生成，每条结论都可溯源；不确定时我会直接告诉你。</div>
+        </div>
+        <div class="page-actions">
+          <select class="input" style="width:210px">
+            <option>知识范围：按我的权限（3 个库）</option>
+            <option>全员制度库</option>
+            <option>客服知识库</option>
+          </select>
+          <button class="btn btn-primary">＋ 新会话</button>
+        </div>
+      </div>
+
+      <div class="grid aside-left">
+
+        <div class="card">
+          <div class="card-hd">
+            <h3>最近会话</h3>
+            <div class="right"><button class="btn btn-ghost btn-sm">全部</button></div>
+          </div>
+          <div class="conv-list">
+            <div class="conv active">
+              <div class="t">试用期年假怎么算？</div>
+              <div class="m">已转工单 #T-20481</div>
+              <div class="d">刚刚</div>
+            </div>
+            <div class="conv">
+              <div class="t">报销单据需要哪些材料</div>
+              <div class="m">已解决 · 5 条引用</div>
+              <div class="d">2 小时前</div>
+            </div>
+            <div class="conv">
+              <div class="t">客户要开专票怎么走流程</div>
+              <div class="m">已解决 · 3 条引用</div>
+              <div class="d">昨天</div>
+            </div>
+            <div class="conv">
+              <div class="t">远程办公申请条件</div>
+              <div class="m">👎 反馈：内容过时</div>
+              <div class="d">昨天</div>
+            </div>
+            <div class="conv">
+              <div class="t">设备借用归还时限</div>
+              <div class="m">已解决 · 2 条引用</div>
+              <div class="d">12 月 11 日</div>
+            </div>
+          </div>
+          <div class="card-foot">共 18 个会话 · 保留 180 天</div>
+        </div>
+
+        <div class="card" style="overflow:hidden">
+          <div class="card-hd">
+            <h3>试用期年假怎么算？</h3>
+            <span class="badge green"><i class="dot"></i>AI 接待中</span>
+            <div class="right">
+              <button class="btn btn-sm">📎 附件</button>
+              <button class="btn btn-sm">转人工</button>
+            </div>
+          </div>
+
+          <div class="chat">
+
+            <!-- 用户 -->
+            <div class="msg user">
+              <div class="who">林</div>
+              <div class="body">
+                <div class="name">林晓 · 产品部 <span class="badge outline">Web</span></div>
+                <div class="bubble">试用期年假怎么算？我 3 月入职，今年还剩几天？</div>
+              </div>
+            </div>
+
+            <!-- AI 回答（有引用） -->
+            <div class="msg ai">
+              <div class="who">F</div>
+              <div class="body">
+                <div class="name">Forge 助手 <span style="color:var(--faint)">· 1.2s</span></div>
+                <div class="answer">
+                  <p>按现行制度，试用期员工同样享有年假，但 <b>按入职时间折算</b>：</p>
+                  <ul>
+                    <li>入职满 12 个月后享有 5 天法定年假；未满 12 个月按当年剩余日历天数折算<sup class="cite-ref">[1]</sup></li>
+                    <li>折算公式：当年剩余日历天数 ÷ 365 × 5 天，不足 1 天部分不计<sup class="cite-ref">[1]</sup></li>
+                    <li>公司额外福利假 2 天，需转正后生效，试用期内不可使用<sup class="cite-ref">[2]</sup></li>
+                  </ul>
+                  <p>以你 3 月 10 日入职为例：今年剩余 296 天，折算为 ⌊296 ÷ 365 × 5⌋ = <b>4 天</b>法定年假，福利假需转正后另算。</p>
+                </div>
+
+                <div class="cites">
+                  <div class="lbl">依据 2 条 · 均在你可见范围内</div>
+                  <div class="cite">
+                    <div class="n">1</div>
+                    <div>
+                      <div class="t">员工假期管理制度 v3.2</div>
+                      <div class="s">4.2 年假折算：职工累计工作已满 12 个月的，当年度年休假按在本单位剩余日历天数折算……</div>
+                    </div>
+                    <a class="go" href="#">查看原文 →</a>
+                  </div>
+                  <div class="cite">
+                    <div class="n">2</div>
+                    <div>
+                      <div class="t">2025 薪酬福利说明 · 福利假章节</div>
+                      <div class="s">额外福利假 2 天自转正之日起生效，试用期内不计入可用额度。</div>
+                    </div>
+                    <a class="go" href="#">查看原文 →</a>
+                  </div>
+                </div>
+
+                <div class="fb-bar">
+                  <span class="q">这个回答有帮助吗？</span>
+                  <button class="icon-act">👍</button>
+                  <button class="icon-act">👎</button>
+                  <button class="icon-act">📋 复制</button>
+                  <button class="icon-act">↩︎ 继续追问</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- 用户追问 -->
+            <div class="msg user">
+              <div class="who">林</div>
+              <div class="body">
+                <div class="name">林晓 · 产品部</div>
+                <div class="bubble">那如果 4 月才转正，福利假是 2 天还是按比例？</div>
+              </div>
+            </div>
+
+            <!-- AI 兜底（无命中） -->
+            <div class="msg ai">
+              <div class="who">F</div>
+              <div class="body">
+                <div class="name">Forge 助手 <span style="color:var(--faint)">· 1.6s</span></div>
+                <div class="notice">
+                  <span>⚠️</span>
+                  <div>
+                    <b>现有知识里没有找到这条规则的明确依据。</b><br>
+                    制度只写了「福利假转正后生效」，未说明转正当月是否按比例折算。为避免给你错误答案，我没有做推测。
+                  </div>
+                </div>
+                <div style="margin-top:9px;font-size:12.5px;color:var(--muted)">可能相关（仅供参考，未作为依据）：</div>
+                <div class="cite" style="margin-top:6px;opacity:.85">
+                  <div class="n">i</div>
+                  <div>
+                    <div class="t">2025 薪酬福利说明 · 福利假章节</div>
+                    <div class="s">福利假 2 天自转正之日起生效。该文档未覆盖「按比例折算」的情形。</div>
+                  </div>
+                  <a class="go" href="#">查看原文 →</a>
+                </div>
+
+                <div class="fb-bar" style="margin-top:12px">
+                  <button class="btn btn-primary btn-sm">转人工 / 提工单</button>
+                  <button class="icon-act">换个问法再试</button>
+                  <span style="font-size:11.5px;color:var(--faint)">已自动记录为知识缺口</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- 系统事件 -->
+            <div class="msg ai" style="margin-bottom:14px">
+              <div class="who" style="background:var(--slate-soft);color:var(--muted)">ⓘ</div>
+              <div class="body">
+                <div class="notice info" style="margin-bottom:0">
+                  <span>🎫</span>
+                  <div>
+                    工单 <b>#T-20481</b> 已创建，处理组：HR 共享服务 · 优先级 P2，预计 <b>4 小时内</b>响应。<br>
+                    问题与上下文已自动带入，无需重复描述。处理进展会在这里和飞书同步给你。
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="composer">
+            <div class="box">
+              <textarea rows="2" placeholder="继续追问，或换个方式描述你的问题…"></textarea>
+              <div class="row">
+                <button class="btn btn-ghost btn-sm">📎</button>
+                <button class="btn btn-ghost btn-sm">@知识库</button>
+                <span class="hint">Enter 发送 / Shift+Enter 换行 · 答案由 AI 生成，请注意核对引用</span>
+                <button class="btn btn-primary btn-sm">发送</button>
+              </div>
+            </div>
+            <div class="sugg" style="margin-top:9px">
+              <button>年假可以跨年结转吗？</button>
+              <button>调休和年假能一起请吗？</button>
+              <button>请假审批流程是什么？</button>
+            </div>
+          </div>
+        </div>
+
+      </div>
+
+      <div style="margin-top:14px;font-size:12px;color:var(--faint)">
+        原型说明：本页覆盖 PG-01。状态包含「正常作答 / 带引用 / 无命中兜底 / 转工单回执 / 反馈」；
+        低置信时不生成猜测内容，只给参考文档并引导人工。
+      </div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

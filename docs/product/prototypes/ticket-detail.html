@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>工单详情 #T-20481 · Forge</title>
+<link rel="stylesheet" href="assets/app.css">
+<style>
+  .ticket-grid { display: grid; grid-template-columns: 262px minmax(0, 1fr) 348px; gap: 16px; align-items: start; }
+  @media (max-width: 1320px) { .ticket-grid { grid-template-columns: minmax(0,1fr) 340px; } .ticket-grid .col-left { display: none; } }
+  @media (max-width: 1040px) { .ticket-grid { grid-template-columns: minmax(0,1fr); } .ticket-grid .col-right { display: block; } }
+  .evt { display: flex; gap: 8px; align-items: center; font-size: 12px; color: var(--muted); background: #f8fafd; border: 1px dashed var(--line); border-radius: 8px; padding: 6px 10px; margin: 0 0 16px; }
+  .msg .bubble.internal { background: #fffaeb; border: 1px solid #f3e3bd; font-size: 13px; }
+  .pill-row { display: flex; gap: 6px; flex-wrap: wrap; }
+  .stat-mini { display: flex; gap: 10px; font-size: 12px; color: var(--muted); }
+  .stat-mini b { color: var(--ink); }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-mark">F</div>
+      <div>
+        <div class="brand-name">Forge</div>
+        <div class="brand-sub">Agent Platform</div>
+      </div>
+    </div>
+    <div class="tenant">🏢 <b>示例科技</b><span class="env">生产</span></div>
+    <nav class="nav">
+      <div class="nav-group">业务</div>
+      <a href="qa.html"><span class="ico">💬</span>问答</a>
+      <a href="tickets.html" class="active"><span class="ico">🗂️</span>工单<span class="tag">12</span></a>
+      <div class="nav-group">知识</div>
+      <a href="knowledge.html"><span class="ico">📚</span>知识库</a>
+      <a href="#"><span class="ico">🧩</span>Agent 工作室</a>
+      <a href="#"><span class="ico">🔌</span>渠道</a>
+      <div class="nav-group">洞察</div>
+      <a href="dashboard.html"><span class="ico">📈</span>质量看板</a>
+      <a href="#"><span class="ico">🧪</span>评测与发布</a>
+      <div class="nav-group">后续期次</div>
+      <a href="#" class="disabled"><span class="ico">📊</span>报表<span class="tag">P2</span></a>
+      <a href="#" class="disabled"><span class="ico">⚡</span>应用生成<span class="tag">P3</span></a>
+      <a href="#" class="disabled"><span class="ico">👥</span>智能体团队<span class="tag">P4</span></a>
+      <a href="#" class="disabled"><span class="ico">🛠️</span>跨系统编排<span class="tag">P5</span></a>
+      <div class="nav-group">原型</div>
+      <a href="index.html"><span class="ico">◧</span>原型总览</a>
+    </nav>
+    <div class="side-foot">
+      V1 静态原型<br>
+      <a href="../04-v1-detailed-design.md">查看 V1 详设 →</a>
+    </div>
+  </aside>
+
+  <div class="main">
+    <header class="topbar">
+      <div class="crumb">客服 <span>/</span> <a href="tickets.html" style="color:var(--muted)">工单</a> <span>/</span> <b>#T-20481</b></div>
+      <div class="top-search">🔍 搜索工单号、标题、提交人</div>
+      <div class="top-actions">
+        <button class="icon-btn" title="通知">🔔</button>
+        <div class="avatar">周</div>
+      </div>
+    </header>
+
+    <div class="content">
+
+      <!-- 工单头 -->
+      <div class="card" style="overflow:hidden;margin-bottom:16px">
+        <div class="ticket-head">
+          <span class="id">#T-20481</span>
+          <h2>试用期转正后福利假按比例折算吗</h2>
+          <span class="badge amber"><i class="dot"></i>待审批</span>
+          <span class="pri p2">P2</span>
+          <div style="margin-left:auto;display:flex;gap:8px">
+            <button class="btn btn-sm">指派</button>
+            <button class="btn btn-sm">转出</button>
+            <button class="btn btn-primary btn-sm">标记解决</button>
+          </div>
+        </div>
+        <div class="ticket-meta">
+          <span>提交人 <b>林晓</b>（产品部）</span>
+          <span>来源 <b>Web 问答</b></span>
+          <span>处理人 <b>周敏</b>（HR 共享服务）</span>
+          <span>类型 <b>咨询</b></span>
+          <span>创建 <b>今天 10:24</b></span>
+          <span>SLA 解决剩余 <span class="sla warn" style="font-weight:700">3 小时 12 分</span></span>
+          <span>AI 参与 <b>摘要 + 建议回复</b></span>
+        </div>
+      </div>
+
+      <div class="ticket-grid">
+
+        <!-- 左：上下文 -->
+        <div class="col-left">
+          <div class="panel">
+            <div class="panel-hd"><h4>来源会话</h4><span class="badge brand">Web</span></div>
+            <div class="panel-bd">
+              <div style="font-size:12.5px;color:var(--ink-2)">「那如果 4 月才转正，福利假是 2 天还是按比例？」</div>
+              <div style="font-size:11.5px;color:var(--muted);margin-top:6px">AI 已明确无依据并转人工 · 未生成推测内容</div>
+              <a href="qa.html" style="font-size:12px;display:inline-block;margin-top:8px">查看完整会话（4 轮）→</a>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-hd"><h4>用户历史工单</h4></div>
+            <div class="panel-bd" style="padding:6px 13px">
+              <div class="kb-item" style="align-items:center">
+                <span class="badge green">已解决</span>
+                <div><div class="t">年假结转规则咨询</div><div class="why">11 月 28 日 · 评价 👍</div></div>
+              </div>
+              <div class="kb-item" style="align-items:center">
+                <span class="badge green">已解决</span>
+                <div><div class="t">试用期社保缴纳基数</div><div class="why">10 月 09 日 · 评价 👍</div></div>
+              </div>
+              <div class="kb-item" style="align-items:center">
+                <span class="badge">已关闭</span>
+                <div><div class="t">入职材料补交</div><div class="why">09 月 21 日 · 无评价</div></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-hd"><h4>附件</h4><span class="hint" style="font-size:11px;color:var(--faint)">1</span></div>
+            <div class="panel-bd">
+              <div class="cite" style="margin-bottom:0;background:#fff">
+                <div class="n">PDF</div>
+                <div>
+                  <div class="t">转正通知书_林晓.pdf</div>
+                  <div class="s">248 KB · 上传于 10:26</div>
+                </div>
+              </div>
+              <div style="font-size:11.5px;color:var(--faint);margin-top:8px">附件仅工单内部可见，不进入知识库。</div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-hd"><h4>相关工单</h4></div>
+            <div class="panel-bd" style="font-size:12.5px">
+              <a href="#">#T-20312 福利假能否与年假连休</a><br>
+              <span style="color:var(--muted);font-size:11.5px">相似度高，可复用答复</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 中：对话与回复 -->
+        <div class="card" style="overflow:hidden">
+          <div class="card-hd">
+            <h3>处理记录</h3>
+            <span class="badge outline">4 条消息 · 2 条系统事件</span>
+            <div class="right"><button class="btn btn-sm">合并工单</button></div>
+          </div>
+
+          <div class="chat" style="padding:18px 20px 4px">
+
+            <div class="msg user">
+              <div class="who">林</div>
+              <div class="body">
+                <div class="name">林晓 · 产品部 <span class="badge outline">Web 问答转入</span></div>
+                <div class="bubble">那如果 4 月才转正，福利假是 2 天还是按比例？<br><span style="font-size:12px;color:var(--muted)">（来自会话 #S-88421，上下文已带入）</span></div>
+              </div>
+            </div>
+
+            <div class="evt">ⓘ 系统：工单由「无命中兜底」自动创建，10:24 分派至 <b style="color:var(--ink-2)">HR 共享服务</b>；AI 已生成摘要与建议回复。</div>
+
+            <div class="msg ai">
+              <div class="who">周</div>
+              <div class="body">
+                <div class="name">周敏（HR 共享服务）<span class="badge amber">审批中</span></div>
+                <div class="bubble" style="background:#f7f8fc">
+                  您好，福利假 2 天自转正之日起生效。转正当月是否按比例折算，制度未明确规定——为避免误导，我按「转正后整月享受」为您确认，并同步申请在制度中补充说明。若您的转正日期在月中，本月按 2 天全额计入。
+                </div>
+                <div style="font-size:11.5px;color:var(--faint);margin-top:6px">已于 10:41 提交审批 · 审批人：HR 主管 张岚 · 依据：2 条知识引用</div>
+              </div>
+            </div>
+
+            <div class="approve" style="margin:0 0 18px 42px">
+              <div class="h">🔒 该回复需审批后才能发送</div>
+              <div class="why">判定原因：类型=咨询、内容包含「制度未明确规定」的对外解释性承诺，风险等级 <b>中</b>。审批通过前，内容不可修改、不可发送。</div>
+              <div class="acts">
+                <button class="btn btn-primary btn-sm">催一下审批人</button>
+                <button class="btn btn-sm">撤回审批</button>
+                <span style="font-size:11.5px;color:#8a6520;align-self:center">已等待 6 分钟 · 超 30 分钟将升级至 HRBP</span>
+              </div>
+            </div>
+
+            <div class="evt" style="background:#fffaf2;border-color:#f3e3bd">🤖 系统：建议回复已采纳并轻度编辑（改动 2 处），采纳率统计已记录。</div>
+
+            <!-- 编辑器 -->
+            <div style="margin-left:42px">
+              <div class="editor">
+                <div class="tb"><span>B</span><span>I</span><span>•</span><span>1.</span><span>插入依据</span><span>变量</span><span>快捷短语</span></div>
+                <div class="bd">
+                  您好，福利假 2 天自转正之日起生效……<span class="cite-ref">[1]</span>
+                </div>
+                <div class="ft">
+                  <button class="btn btn-sm">插入知识引用</button>
+                  <button class="btn btn-sm">存为快捷短语</button>
+                  <span style="margin-left:auto;font-size:11.5px;color:var(--faint)">审批通过后自动发送</span>
+                  <button class="btn btn-primary btn-sm" disabled>提交审批</button>
+                </div>
+              </div>
+
+              <div class="panel" style="margin-top:14px">
+                <div class="panel-hd"><h4>内部备注（用户不可见）</h4></div>
+                <div class="panel-bd">
+                  <div class="bubble internal" style="display:block">建议同步补充制度条款，参考 #T-20312 的答复口径，避免同类问题反复进线。</div>
+                  <div style="font-size:11.5px;color:var(--faint);margin-top:8px">周敏 · 10:44</div>
+                </div>
+              </div>
+
+              <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap">
+                <button class="btn">标记知识缺口</button>
+                <button class="btn">提交知识草稿</button>
+                <button class="btn">邀请评价</button>
+                <button class="btn btn-primary">标记解决</button>
+              </div>
+              <div style="font-size:11.5px;color:var(--faint);margin-top:10px">
+                标记解决必须选择解决方式（已答复 / 已操作 / 已转出 / 无需处理），该字段用于计算一次解决率。
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 右：AI 辅助 -->
+        <div class="col-right">
+          <div class="panel">
+            <div class="panel-hd">
+              <h4>AI 摘要</h4>
+              <div class="right"><button class="btn btn-ghost btn-sm">重新生成</button></div>
+            </div>
+            <div class="panel-bd summary">
+              <dl>
+                <dt>现象</dt><dd>员工询问转正当月福利假是否按比例折算</dd>
+                <dt>已尝试</dt><dd>AI 检索 2 次未命中明确依据，已明确告知并转人工</dd>
+                <dt>诉求</dt><dd>确认可用天数，并希望有书面依据</dd>
+                <dt>影响</dt><dd>个人权益类，答复错误会引发投诉，建议留存依据</dd>
+                <dt>建议</dt><dd>先确认口径 → 答复 → 同步补制度条款</dd>
+              </dl>
+              <div style="margin-top:10px" class="pill-row">
+                <span class="badge outline">#年假</span>
+                <span class="badge outline">#转正</span>
+                <span class="badge outline">#制度缺失</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-hd"><h4>风险提示</h4></div>
+            <div class="panel-bd">
+              <div class="notice" style="font-size:12.5px;padding:9px 11px">
+                <span>⚠️</span>
+                <div>答复涉及员工个人权益，且知识中存在缺口。建议：① 附制度条款引用；② 不要在答复中出现绝对承诺；③ 同步提交知识草稿。</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-hd"><h4>推荐知识</h4><span class="badge outline">Top 3</span></div>
+            <div class="panel-bd" style="padding:6px 13px">
+              <div class="kb-item">
+                <span class="rank">1</span>
+                <div style="min-width:0">
+                  <div class="t">2025 薪酬福利说明 · 福利假章节</div>
+                  <div class="why">匹配：福利假、转正 · 更新 2025-06-01</div>
+                  <a href="#" style="font-size:11.5px">插入引用</a>
+                </div>
+              </div>
+              <div class="kb-item">
+                <span class="rank">2</span>
+                <div style="min-width:0">
+                  <div class="t">员工假期管理制度 v3.2</div>
+                  <div class="why">匹配：年假折算 · 更新 2025-03-18</div>
+                  <a href="#" style="font-size:11.5px">插入引用</a>
+                </div>
+              </div>
+              <div class="kb-item">
+                <span class="rank">3</span>
+                <div style="min-width:0">
+                  <div class="t">转正流程操作指引</div>
+                  <div class="why">匹配：转正 · <span style="color:var(--amber)">该文档 30 天后过期</span></div>
+                  <a href="#" style="font-size:11.5px">插入引用</a>
+                </div>
+              </div>
+              <div style="font-size:11.5px;color:var(--faint);padding:8px 0">未找到「按比例折算」的直接依据 → 已计入知识缺口</div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-hd"><h4>建议回复</h4><span class="badge brand">已采纳</span></div>
+            <div class="panel-bd">
+              <div style="font-size:12.5px;color:var(--ink-2);line-height:1.75">
+                您好，福利假 2 天自转正之日起生效，转正当月按 2 天全额计入。制度未明确按比例折算的情形，我们已同步补充说明……
+              </div>
+              <div style="display:flex;gap:6px;margin-top:10px;flex-wrap:wrap">
+                <button class="btn btn-sm">重新生成</button>
+                <button class="btn btn-sm">换一个语气</button>
+                <button class="btn btn-sm">复制</button>
+              </div>
+              <div style="font-size:11.5px;color:var(--faint);margin-top:8px">依据 2 条引用 · 生成耗时 1.4s · 本单 AI 成本 ¥0.03</div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-hd"><h4>操作时间线</h4></div>
+            <div class="panel-bd">
+              <div class="timeline">
+                <div class="tl-item done"><b>10:24</b> 会话转工单，自动分派</div>
+                <div class="tl-item done"><b>10:25</b> AI 摘要生成完成</div>
+                <div class="tl-item done"><b>10:31</b> 周敏领取工单</div>
+                <div class="tl-item done"><b>10:32</b> 采纳建议回复（编辑 2 处）</div>
+                <div class="tl-item done"><b>10:41</b> 提交审批 → 张岚</div>
+                <div class="tl-item"><b>—</b> 待审批通过后发送</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+      </div>
+
+      <div style="margin-top:14px;font-size:12px;color:var(--faint)">
+        原型说明：本页覆盖 PG-04 / PG-05（审批）。关键规则：建议回复进入编辑器而非直接发送；高风险回复需审批且审批基于内容快照；
+        审批中内容锁定；解决必须选择解决方式；内部备注永不对用户与渠道可见。
+      </div>
+    </div>
+  </div>
+</div>
+</body>
+</html>
