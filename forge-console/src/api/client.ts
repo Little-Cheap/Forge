@@ -149,6 +149,134 @@ export function apiDelete(path: string): Promise<void> {
   return request<void>(path, { method: 'DELETE' });
 }
 
+export function apiPost<T>(path: string, body?: unknown): Promise<T> {
+  return request<T>(path, { method: 'POST', body: body ?? {} });
+}
+
+export function apiPostForm<T>(path: string, form: FormData): Promise<T> {
+  const url = `${API_BASE}${path}`;
+  return fetch(url, {
+    method: 'POST',
+    headers: buildDevHeaders(),
+    body: form,
+  }).then(async (response) => {
+    if (!response.ok) {
+      throw await toApiError(response);
+    }
+    const text = await response.text();
+    return (text ? JSON.parse(text) : undefined) as T;
+  });
+}
+
+export interface SseEvent {
+  id?: string;
+  event: string;
+  data: string;
+}
+
+/** 解析一段 SSE 文本，返回完整事件与尚未结束的残余片段。 */
+export function parseSseBuffer(buffer: string): { events: SseEvent[]; rest: string } {
+  const normalized = buffer.replace(/\r\n/g, '\n');
+  const blocks = normalized.split('\n\n');
+  const rest = blocks.pop() ?? '';
+  const events: SseEvent[] = [];
+  for (const block of blocks) {
+    const parsed = parseSseBlock(block);
+    if (parsed) {
+      events.push(parsed);
+    }
+  }
+  return { events, rest };
+}
+
+function parseSseBlock(block: string): SseEvent | null {
+  if (!block.trim()) {
+    return null;
+  }
+  const event: SseEvent = { event: 'message', data: '' };
+  const dataLines: string[] = [];
+  for (const line of block.split('\n')) {
+    if (!line || line.startsWith(':')) {
+      continue;
+    }
+    const separator = line.indexOf(':');
+    const field = separator >= 0 ? line.slice(0, separator) : line;
+    const value = separator >= 0 ? line.slice(separator + 1).replace(/^ /, '') : '';
+    if (field === 'event') {
+      event.event = value;
+    } else if (field === 'id') {
+      event.id = value;
+    } else if (field === 'data') {
+      dataLines.push(value);
+    }
+  }
+  event.data = dataLines.join('\n');
+  return event.data || event.event !== 'message' ? event : null;
+}
+
+/** POST + SSE：用于问答流式输出，逐事件回调。 */
+export async function apiStream(
+  path: string,
+  body: unknown,
+  onEvent: (event: SseEvent) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  const url = `${API_BASE}${path}`;
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method: 'POST',
+      headers: {
+        ...buildDevHeaders(),
+        Accept: 'text/event-stream',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(body),
+      signal,
+    });
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') {
+      throw error;
+    }
+    throw new ApiError({
+      status: 0,
+      code: 'NETWORK_ERROR',
+      title: '无法连接 forge-runtime',
+      detail: `请求 ${url} 未能到达运行时服务，请确认 8082 已启动或检查 Vite 代理。`,
+      network: true,
+    });
+  }
+  if (!response.ok) {
+    throw await toApiError(response);
+  }
+  if (!response.body) {
+    throw new ApiError({
+      status: response.status,
+      code: 'SSE_UNSUPPORTED',
+      title: '浏览器不支持流式响应',
+      detail: '当前浏览器无法读取响应流，请更换 Chrome/Edge 最新版本。',
+    });
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) {
+      break;
+    }
+    buffer += decoder.decode(value, { stream: true });
+    const parsed = parseSseBuffer(buffer);
+    buffer = parsed.rest;
+    parsed.events.forEach(onEvent);
+  }
+  buffer += decoder.decode();
+  if (buffer.trim()) {
+    const parsed = parseSseBuffer(`${buffer}\n\n`);
+    parsed.events.forEach(onEvent);
+  }
+}
+
 export function channelGet<T>(path: string, signal?: AbortSignal): Promise<T> {
   return request<T>(path, { base: 'channel', signal, serviceLabel: 'forge-channel-gateway' });
 }

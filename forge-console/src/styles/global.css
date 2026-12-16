@@ -1134,3 +1134,151 @@ code,
     display: none;
   }
 }
+
+/* ---------- P1 知识问答闭环 ---------- */
+.panel-loading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 20px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.session-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px;
+}
+
+.session-item {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 9px 10px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  cursor: pointer;
+}
+
+.session-item:hover {
+  background: #f8fafd;
+}
+
+.session-item.is-active {
+  background: var(--brand-soft);
+  border-color: #c7cbf7;
+}
+
+.session-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.session-title {
+  overflow: hidden;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-meta {
+  margin-top: 2px;
+  color: var(--faint);
+  font-size: 11.5px;
+}
+
+.session-delete {
+  opacity: 0;
+}
+
+.session-item:hover .session-delete,
+.session-item.is-active .session-delete {
+  opacity: 1;
+}
+
+.answer-bubble {
+  display: block;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 2px 12px 12px;
+  line-height: 1.75;
+  white-space: pre-wrap;
+}
+
+.streaming-cursor {
+  display: inline-block;
+  margin-left: 2px;
+  color: var(--brand-ink);
+  animation: forge-blink 1s steps(2, start) infinite;
+}
+
+@keyframes forge-blink {
+  50% {
+    opacity: 0.2;
+  }
+}
+
+.citation-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.citation {
+  display: flex;
+  gap: 8px;
+  padding: 9px 11px;
+  background: #f8fafd;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+
+.citation-index {
+  color: var(--brand-ink);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.citation-body {
+  min-width: 0;
+  font-size: 12.5px;
+}
+
+.citation-snippet {
+  margin-top: 3px;
+  color: var(--ink-2);
+  line-height: 1.6;
+}
+
+.citation-meta {
+  margin-top: 4px;
+  color: var(--faint);
+  font-size: 11.5px;
+}
+
+.citation-drawer,
+.chunk-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.chunk-list {
+  margin-top: 16px;
+}
+
+.chunk-content {
+  color: var(--ink-2);
+  font-size: 12.5px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+}
+
+.row-active > td {
+  background: var(--brand-soft) !important;
+}

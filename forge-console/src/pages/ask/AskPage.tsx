@@ -1,23 +1,30 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BulbOutlined,
+  CopyOutlined,
   CustomerServiceOutlined,
+  DeleteOutlined,
+  DislikeOutlined,
   FileTextOutlined,
-  PaperClipOutlined,
+  LikeOutlined,
   PlusOutlined,
   SendOutlined,
 } from '@ant-design/icons';
-import { Alert, App, Button, Card, Drawer, Empty, Input, Select, Space, Tag, Tooltip } from 'antd';
+import { Alert, App, Button, Card, Drawer, Empty, Input, Popconfirm, Popover, Space, Spin, Tag, Tooltip } from 'antd';
+import { useQueryClient } from '@tanstack/react-query';
+import { apiStream, describeApiError, type SseEvent } from '@/api/client';
+import {
+  useCreateSession,
+  useDeleteSession,
+  useGatewayStatus,
+  useSendFeedback,
+  useSessionMessages,
+  useSessions,
+} from '@/api/queries';
+import type { AskMessageView, CitationView, FeedbackRating, FeedbackReason } from '@/api/types';
 import { PageHeader } from '@/components/PageHeader';
-import { EmptyState, NotImplementedNotice } from '@/components/StateBlocks';
-import { createId } from '@/lib/id';
-
-interface LocalMessage {
-  id: string;
-  role: 'user' | 'placeholder';
-  content: string;
-  at: string;
-}
+import { EmptyState, ErrorState } from '@/components/StateBlocks';
+import { formatRelative } from '@/lib/format';
 
 const EXAMPLES = [
   '试用期年假怎么算？',
@@ -27,51 +34,311 @@ const EXAMPLES = [
   '设备借用与归还时限？',
 ];
 
-function nowText(): string {
-  return new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
+const REASONS: Array<{ value: FeedbackReason; label: string }> = [
+  { value: 'inaccurate', label: '不准确' },
+  { value: 'incomplete', label: '不完整' },
+  { value: 'outdated', label: '过时' },
+  { value: 'irrelevant', label: '不相关' },
+];
+
+const CONFIDENCE_LABEL: Record<string, string> = {
+  high: '高置信',
+  medium: '中置信',
+  low: '低置信',
+};
+
+interface StreamingAnswer {
+  question: string;
+  answer: string;
+  citations: CitationView[];
+  confidence?: string;
+  messageId?: string;
+  error?: string;
+  status: 'streaming' | 'done' | 'error';
+}
+
+interface StreamPayload {
+  delta?: string;
+  text?: string;
+  citations?: CitationView[];
+  confidence?: string;
+  messageId?: string;
+  message?: string;
+  code?: string;
+}
+
+function reasonLabel(reason: string | null): string {
+  return REASONS.find((item) => item.value === reason)?.label ?? '未选择原因';
+}
+
+function FeedbackControl({ message }: { message: AskMessageView }) {
+  const { message: toast } = App.useApp();
+  const mutation = useSendFeedback();
+  const [open, setOpen] = useState(false);
+
+  const submit = (rating: FeedbackRating, reason?: FeedbackReason) => {
+    mutation.mutate(
+      { messageId: message.id, rating, reason },
+      {
+        onSuccess: () => {
+          setOpen(false);
+          toast.success('反馈已记录');
+        },
+        onError: (error) => {
+          toast.error(`反馈提交失败：${describeApiError(error).detail}`);
+        },
+      },
+    );
+  };
+
+  if (message.feedback) {
+    return (
+      <Tag color={message.feedback === 'positive' ? 'green' : 'orange'} bordered={false}>
+        已反馈 · {message.feedback === 'positive' ? '有帮助' : reasonLabel(message.feedbackReason)}
+      </Tag>
+    );
+  }
+
+  return (
+    <Space size={2}>
+      <Tooltip title="有帮助">
+        <Button
+          size="small"
+          type="text"
+          icon={<LikeOutlined />}
+          loading={mutation.isPending}
+          onClick={() => submit('positive')}
+        />
+      </Tooltip>
+      <Popover
+        open={open}
+        onOpenChange={setOpen}
+        trigger="click"
+        title="哪里不满意？"
+        content={
+          <Space direction="vertical" size={2}>
+            {REASONS.map((reason) => (
+              <Button key={reason.value} size="small" type="text" onClick={() => submit('negative', reason.value)}>
+                {reason.label}
+              </Button>
+            ))}
+          </Space>
+        }
+      >
+        <Button size="small" type="text" icon={<DislikeOutlined />} />
+      </Popover>
+    </Space>
+  );
+}
+
+function CitationList({ citations, onOpenAll }: { citations: CitationView[]; onOpenAll: () => void }) {
+  if (citations.length === 0) {
+    return null;
+  }
+  return (
+    <div className="citation-list">
+      {citations.slice(0, 3).map((citation) => (
+        <div className="citation" key={citation.chunkId}>
+          <span className="citation-index">[{citation.index}]</span>
+          <div className="citation-body">
+            <b>{citation.documentTitle}</b>
+            <div className="citation-snippet">{citation.snippet}</div>
+            <div className="citation-meta">
+              {citation.kbName} · 相似度 {citation.score.toFixed(2)} · 第 {citation.seq + 1} 块
+            </div>
+          </div>
+        </div>
+      ))}
+      {citations.length > 3 ? (
+        <Button type="link" size="small" onClick={onOpenAll}>
+          查看全部 {citations.length} 条引用
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
+function UserBubble({ content, at }: { content: string; at: string }) {
+  return (
+    <div className="msg user">
+      <div className="who">我</div>
+      <div className="body">
+        <div className="name">
+          你 · Web <span className="muted">{at}</span>
+        </div>
+        <div className="bubble">{content}</div>
+      </div>
+    </div>
+  );
 }
 
 export function AskPage() {
-  const { message: notification } = App.useApp();
-  const [messages, setMessages] = useState<LocalMessage[]>([]);
-  const [draft, setDraft] = useState('');
-  const [refsOpen, setRefsOpen] = useState(false);
+  const { message: toast } = App.useApp();
+  const queryClient = useQueryClient();
+  const sessionsQuery = useSessions();
+  const gatewayQuery = useGatewayStatus();
+  const createSession = useCreateSession();
+  const deleteSession = useDeleteSession();
 
-  const send = () => {
-    const text = draft.trim();
-    if (!text) {
+  const [selectedId, setSelectedId] = useState<string>();
+  const [draft, setDraft] = useState('');
+  const [pendingQuestion, setPendingQuestion] = useState<string | null>(null);
+  const [streaming, setStreaming] = useState<StreamingAnswer | null>(null);
+  const [refsOpen, setRefsOpen] = useState(false);
+  const chatEndRef = useRef<HTMLDivElement>(null);
+
+  const messagesQuery = useSessionMessages(selectedId);
+  const sessions = useMemo(() => sessionsQuery.data?.items ?? [], [sessionsQuery.data]);
+  const messages = useMemo(() => messagesQuery.data ?? [], [messagesQuery.data]);
+
+  useEffect(() => {
+    if (streaming?.messageId && messages.some((item) => item.id === streaming.messageId)) {
+      setStreaming(null);
+    }
+  }, [messages, streaming]);
+
+  useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+  }, [messages, streaming?.answer, pendingQuestion]);
+
+  const latestCitations = useMemo(() => {
+    if (streaming && streaming.citations.length > 0) {
+      return streaming.citations;
+    }
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      if (messages[i].citations.length > 0) {
+        return messages[i].citations;
+      }
+    }
+    return [];
+  }, [messages, streaming]);
+
+  const busy = streaming?.status === 'streaming' || pendingQuestion !== null;
+
+  const handleStreamEvent = (event: SseEvent) => {
+    let payload: StreamPayload;
+    try {
+      payload = JSON.parse(event.data) as StreamPayload;
+    } catch {
       return;
     }
-    const at = nowText();
-    setMessages((current) => [
-      ...current,
-      { id: createId(), role: 'user', content: text, at },
-      { id: createId(), role: 'placeholder', content: text, at },
-    ]);
+    if (event.event === 'text.delta' && payload.delta) {
+      setStreaming((current) => (current ? { ...current, answer: current.answer + payload.delta } : current));
+    } else if (event.event === 'retrieval.completed') {
+      setStreaming((current) => (current ? { ...current, citations: payload.citations ?? [] } : current));
+    } else if (event.event === 'text.done') {
+      setStreaming((current) =>
+        current
+          ? {
+              ...current,
+              answer: payload.text ?? current.answer,
+              citations: payload.citations ?? current.citations,
+              confidence: payload.confidence,
+              messageId: payload.messageId,
+              status: 'done',
+            }
+          : current,
+      );
+    } else if (event.event === 'run.failed') {
+      setStreaming((current) =>
+        current
+          ? { ...current, status: 'error', error: payload.message ?? '回答生成失败' }
+          : current,
+      );
+    }
+  };
+
+  const send = async () => {
+    const text = draft.trim();
+    if (!text || busy) {
+      return;
+    }
     setDraft('');
+    setPendingQuestion(text);
+    let sessionId = selectedId;
+    try {
+      if (!sessionId) {
+        const created = await createSession.mutateAsync({});
+        sessionId = created.id;
+        setSelectedId(created.id);
+      }
+      setStreaming({ question: text, answer: '', citations: [], status: 'streaming' });
+      await apiStream(`/api/v1/sessions/${sessionId}/messages`, { content: text }, handleStreamEvent);
+      await queryClient.invalidateQueries({ queryKey: ['sessions', sessionId, 'messages'] });
+      await queryClient.invalidateQueries({ queryKey: ['sessions'] });
+    } catch (error) {
+      const detail = describeApiError(error);
+      setStreaming((current) =>
+        current
+          ? { ...current, status: 'error', error: detail.detail }
+          : { question: text, answer: '', citations: [], status: 'error', error: detail.detail },
+      );
+      await queryClient.invalidateQueries({ queryKey: ['sessions', sessionId, 'messages'] });
+      await queryClient.invalidateQueries({ queryKey: ['sessions'] });
+    } finally {
+      setPendingQuestion(null);
+    }
   };
 
   const startNewSession = () => {
-    setMessages([]);
+    if (busy) {
+      toast.warning('回答生成中，请稍后再切换会话');
+      return;
+    }
+    setSelectedId(undefined);
+    setStreaming(null);
+    setPendingQuestion(null);
     setDraft('');
-    notification.info('已清空本地会话视图；服务端会话接口尚未接入，不会创建远端会话');
   };
+
+  const selectSession = (sessionId: string) => {
+    if (busy && sessionId !== selectedId) {
+      toast.warning('回答生成中，请稍后再切换会话');
+      return;
+    }
+    setSelectedId(sessionId);
+    setStreaming(null);
+  };
+
+  const removeSession = async (sessionId: string) => {
+    try {
+      await deleteSession.mutateAsync(sessionId);
+      if (selectedId === sessionId) {
+        setSelectedId(undefined);
+        setStreaming(null);
+      }
+      toast.success('会话已删除');
+    } catch (error) {
+      toast.error(`删除失败：${describeApiError(error).detail}`);
+    }
+  };
+
+  const copyAnswer = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.success('已复制答案');
+    } catch {
+      toast.warning('浏览器未授权剪贴板，请手动复制');
+    }
+  };
+
+  const gateway = gatewayQuery.data;
+  const mockMode = gateway?.mock ?? false;
 
   return (
     <div>
       <PageHeader
         title="问答"
-        description="答案只基于你可访问的知识库生成，每条结论都可溯源；不确定时会直接告诉你。飞书单聊与群内 @机器人 复用同一份权限、会话与引用。"
+        description="答案只基于你有权限访问的知识库生成，先检索再作答；没有可靠依据时会明确说明，不会编造。"
         actions={
           <Space wrap>
-            <Tooltip title="知识库接口尚未接入，当前仅能按开发身份访问">
-              <Select
-                disabled
-                value="按我的权限"
-                style={{ width: 210 }}
-                options={[{ value: '按我的权限', label: '知识范围：按我的权限' }]}
-              />
-            </Tooltip>
+            {gateway ? (
+              <Tooltip title={gateway.note}>
+                <Tag color={mockMode ? 'orange' : 'green'} bordered={false}>
+                  {mockMode ? 'Mock 模型' : '真实模型'} · {gateway.provider}
+                </Tag>
+              </Tooltip>
+            ) : null}
             <Button type="primary" icon={<PlusOutlined />} onClick={startNewSession}>
               新会话
             </Button>
@@ -79,23 +346,80 @@ export function AskPage() {
         }
       />
 
-      <div className="ask-layout">
-        <Card
-          className="surface-card"
-          title="最近会话"
-          extra={
-            <Button size="small" type="text" disabled>
-              全部
-            </Button>
+      {mockMode ? (
+        <Alert
+          className="state-alert"
+          type="warning"
+          showIcon
+          message="当前使用本地 Mock 模型（未配置模型密钥）"
+          description={
+            <span>
+              检索、引用与持久化链路真实可用；答案文本由 Mock Provider 生成，仅用于验证闭环。
+              配置 <code>OPENAI_API_KEY</code> 后切换为 OpenAI 兼容 Provider。
+            </span>
           }
-          styles={{ body: { padding: 8 } }}
-        >
-          <EmptyState
-            title="还没有会话"
-            description="问答与会话接口（forge-runtime M3）尚未实现，接入后会在这里显示历史会话、引用数与转工单状态。"
-            endpoint="GET /api/v1/sessions"
-          />
-          <div className="card-foot-note">共 0 个会话 · 会话与工单保留 ≥ 180 天</div>
+        />
+      ) : null}
+
+      <div className="ask-layout">
+        <Card className="surface-card" title="最近会话" styles={{ body: { padding: 8 } }}>
+          {sessionsQuery.isLoading ? (
+            <div className="panel-loading">
+              <Spin size="small" />
+            </div>
+          ) : sessionsQuery.isError ? (
+            <ErrorState error={sessionsQuery.error} onRetry={() => void sessionsQuery.refetch()} compact />
+          ) : sessions.length === 0 ? (
+            <EmptyState
+              title="还没有会话"
+              description="发送第一个问题后会自动创建会话；历史会话与反馈都会持久化。"
+              endpoint="GET /api/v1/sessions"
+            />
+          ) : (
+            <div className="session-list">
+              {sessions.map((session) => (
+                <div
+                  key={session.id}
+                  role="button"
+                  tabIndex={0}
+                  className={`session-item${session.id === selectedId ? ' is-active' : ''}`}
+                  onClick={() => selectSession(session.id)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      selectSession(session.id);
+                    }
+                  }}
+                >
+                  <div className="session-main">
+                    <div className="session-title">{session.title}</div>
+                    <div className="session-meta">
+                      {formatRelative(session.lastActiveAt)} · {session.messageCount} 条消息
+                    </div>
+                  </div>
+                  <Popconfirm
+                    title="删除该会话？"
+                    description="会话与消息将从列表隐藏，已生成的审计记录保留。"
+                    okText="删除"
+                    cancelText="取消"
+                    onConfirm={(event) => {
+                      event?.stopPropagation();
+                      void removeSession(session.id);
+                    }}
+                    onCancel={(event) => event?.stopPropagation()}
+                  >
+                    <Button
+                      className="session-delete"
+                      size="small"
+                      type="text"
+                      icon={<DeleteOutlined />}
+                      onClick={(event) => event.stopPropagation()}
+                    />
+                  </Popconfirm>
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="card-foot-note">共 {sessions.length} 个会话 · 会话与消息保留 ≥ 180 天</div>
         </Card>
 
         <Card
@@ -103,20 +427,15 @@ export function AskPage() {
           title={
             <Space size={8}>
               <span>问答会话</span>
-              <Tag color="default">服务未接入</Tag>
+              {messagesQuery.isFetching ? <Tag color="processing">同步中</Tag> : null}
             </Space>
           }
           extra={
             <Space size={8} wrap>
               <Button size="small" icon={<FileTextOutlined />} onClick={() => setRefsOpen(true)}>
-                引用（0）
+                引用（{latestCitations.length}）
               </Button>
-              <Tooltip title="附件上传接口尚未接入">
-                <Button size="small" icon={<PaperClipOutlined />} disabled>
-                  附件
-                </Button>
-              </Tooltip>
-              <Tooltip title="转人工依赖工单接口，尚未接入">
+              <Tooltip title="附件上传将在 P2 接入">
                 <Button size="small" icon={<CustomerServiceOutlined />} disabled>
                   转人工
                 </Button>
@@ -125,25 +444,12 @@ export function AskPage() {
           }
           styles={{ body: { padding: 0 } }}
         >
-          <div className="ask-notice">
-            <NotImplementedNotice
-              feature="问答与会话"
-              endpoint="POST /api/v1/sessions/{id}/messages"
-              milestone="M3 Agent 运行时"
-              extra={
-                <span>发送问题后只在本地显示占位说明，不会调用模型、不会生成引用，也不会写入会话记录。</span>
-              }
-            />
-          </div>
-
           <div className="ask-chat">
-            {messages.length === 0 ? (
+            {messages.length === 0 && !streaming && !pendingQuestion ? (
               <div className="ask-welcome">
                 <div className="ask-hero-mark">F</div>
                 <h2>你好，我是 Forge 助手</h2>
-                <p>
-                  我会先检索你有权限访问的知识，再基于引用回答；没有可靠依据时会明确说不确定，并给出转人工入口。
-                </p>
+                <p>我会先检索你有权限访问的知识，再基于引用回答；没有可靠依据时会明确说不确定。</p>
                 <div className="ask-examples-label">
                   <BulbOutlined /> 你可以这样问（点击填入输入框）
                 </div>
@@ -155,50 +461,94 @@ export function AskPage() {
                   ))}
                 </div>
               </div>
-            ) : (
-              messages.map((item) =>
-                item.role === 'user' ? (
-                  <div key={item.id} className="msg user">
-                    <div className="who">我</div>
-                    <div className="body">
-                      <div className="name">
-                        你 · Web <span className="muted">{item.at}</span>
-                      </div>
-                      <div className="bubble">{item.content}</div>
+            ) : null}
+
+            {messages.map((item) =>
+              item.role === 'user' ? (
+                <UserBubble key={item.id} content={item.content} at={formatRelative(item.createdAt)} />
+              ) : (
+                <div key={item.id} className="msg ai">
+                  <div className="who">F</div>
+                  <div className="body">
+                    <div className="name">
+                      Forge 助手
+                      <span className="muted">{formatRelative(item.createdAt)}</span>
+                      {item.confidence ? (
+                        <Tag color={item.confidence === 'low' ? 'orange' : 'blue'} bordered={false}>
+                          {CONFIDENCE_LABEL[item.confidence] ?? item.confidence}
+                        </Tag>
+                      ) : null}
+                      {item.mock ? <Tag bordered={false}>Mock</Tag> : null}
+                    </div>
+                    <div className="bubble answer-bubble">{item.content}</div>
+                    <CitationList citations={item.citations} onOpenAll={() => setRefsOpen(true)} />
+                    <div className="msg-actions">
+                      <Button size="small" type="text" icon={<CopyOutlined />} onClick={() => void copyAnswer(item.content)}>
+                        复制
+                      </Button>
+                      <FeedbackControl message={item} />
+                      {item.latencyMs ? (
+                        <span className="muted">{(item.latencyMs / 1000).toFixed(1)}s</span>
+                      ) : null}
                     </div>
                   </div>
-                ) : (
-                  <div key={item.id} className="msg ai">
-                    <div className="who">F</div>
-                    <div className="body">
-                      <div className="name">
-                        Forge 助手 <span className="muted">{item.at}</span>
-                      </div>
-                      <Alert
-                        type="warning"
-                        showIcon
-                        message="问答服务尚未接入，本次问题未发送，也没有生成答案或引用"
-                        description={
-                          <div>
-                            你的输入只保留在当前页面。接入 forge-runtime
-                            的会话与消息接口后，这里会展示流式答案、可点击引用、反馈与一键转工单。
-                            <div className="msg-actions">
-                              <Button size="small" disabled>
-                                转人工 / 提工单
-                              </Button>
-                              <Button size="small" disabled>
-                                换个问法再试
-                              </Button>
-                              <span className="muted">工单接口尚未实现</span>
-                            </div>
-                          </div>
-                        }
-                      />
-                    </div>
-                  </div>
-                ),
-              )
+                </div>
+              ),
             )}
+
+            {pendingQuestion ? <UserBubble content={pendingQuestion} at="刚刚" /> : null}
+
+            {streaming ? (
+              <div className="msg ai">
+                <div className="who">F</div>
+                <div className="body">
+                  <div className="name">
+                    Forge 助手
+                    {streaming.status === 'streaming' ? <span className="muted">正在检索并生成…</span> : null}
+                    {streaming.confidence ? (
+                      <Tag color={streaming.confidence === 'low' ? 'orange' : 'blue'} bordered={false}>
+                        {CONFIDENCE_LABEL[streaming.confidence] ?? streaming.confidence}
+                      </Tag>
+                    ) : null}
+                    {mockMode ? <Tag bordered={false}>Mock</Tag> : null}
+                  </div>
+                  {streaming.status === 'error' ? (
+                    <Alert
+                      type="error"
+                      showIcon
+                      message="回答生成失败"
+                      description={
+                        <div>
+                          <div>{streaming.error}</div>
+                          <div className="msg-actions">
+                            <Button size="small" onClick={() => setDraft(streaming.question)}>
+                              重新编辑问题
+                            </Button>
+                          </div>
+                        </div>
+                      }
+                    />
+                  ) : (
+                    <>
+                      <div className="bubble answer-bubble">
+                        {streaming.answer}
+                        {streaming.status === 'streaming' ? <span className="streaming-cursor">▍</span> : null}
+                      </div>
+                      <CitationList citations={streaming.citations} onOpenAll={() => setRefsOpen(true)} />
+                    </>
+                  )}
+                </div>
+              </div>
+            ) : null}
+
+            {messagesQuery.isError && messages.length === 0 ? (
+              <ErrorState
+                error={messagesQuery.error}
+                onRetry={() => void messagesQuery.refetch()}
+                compact
+              />
+            ) : null}
+            <div ref={chatEndRef} />
           </div>
 
           <div className="composer">
@@ -209,24 +559,22 @@ export function AskPage() {
                 onKeyDown={(event) => {
                   if (event.key === 'Enter' && !event.shiftKey) {
                     event.preventDefault();
-                    send();
+                    void send();
                   }
                 }}
                 autoSize={{ minRows: 2, maxRows: 5 }}
                 variant="borderless"
-                placeholder="继续追问，或换个方式描述你的问题…（当前不会发送到后端）"
+                placeholder="继续追问，或换个方式描述你的问题…"
               />
               <div className="composer-row">
-                <Tooltip title="附件接口尚未接入">
-                  <Button type="text" size="small" icon={<PaperClipOutlined />} disabled />
-                </Tooltip>
                 <span className="hint">Enter 发送 / Shift+Enter 换行 · 答案由 AI 生成，请注意核对引用</span>
                 <Button
                   type="primary"
                   size="small"
                   icon={<SendOutlined />}
-                  disabled={!draft.trim()}
-                  onClick={send}
+                  loading={busy}
+                  disabled={!draft.trim() || busy}
+                  onClick={() => void send()}
                 >
                   发送
                 </Button>
@@ -244,23 +592,34 @@ export function AskPage() {
       </div>
 
       <Drawer
-        title="本会话引用"
+        title={`本会话引用（${latestCitations.length}）`}
         placement="right"
-        width={380}
+        width={420}
         open={refsOpen}
         onClose={() => setRefsOpen(false)}
       >
-        <Empty
-          image={Empty.PRESENTED_IMAGE_SIMPLE}
-          description={
-            <div className="empty-copy">
-              <div className="empty-title">当前会话没有引用</div>
-              <div className="empty-desc">
-                引用只会随真实答案返回；接入后会展示文档名、片段、更新时间与原文入口。
+        {latestCitations.length === 0 ? (
+          <Empty
+            image={Empty.PRESENTED_IMAGE_SIMPLE}
+            description={
+              <div className="empty-copy">
+                <div className="empty-title">当前会话没有引用</div>
+                <div className="empty-desc">引用只会随真实检索结果返回；无命中时答案会明确说明没有依据。</div>
               </div>
-            </div>
-          }
-        />
+            }
+          />
+        ) : (
+          <div className="citation-drawer">
+            {latestCitations.map((citation) => (
+              <Card key={citation.chunkId} size="small" title={`[${citation.index}] ${citation.documentTitle}`}>
+                <div className="citation-snippet">{citation.snippet}</div>
+                <div className="citation-meta">
+                  {citation.kbName} · 相似度 {citation.score.toFixed(2)} · 分块 #{citation.seq + 1}
+                </div>
+              </Card>
+            ))}
+          </div>
+        )}
       </Drawer>
     </div>
   );

@@ -182,7 +182,7 @@ export function AppShell() {
 
         <div className="side-foot">
           <div>V1 控制台 · develop</div>
-          <div>业务页接口未实现处均保留空状态</div>
+          <div>问答与知识库已接 forge-runtime；工单与看板待接入</div>
         </div>
       </Sider>
 

@@ -5,6 +5,7 @@ import { defineConfig, loadEnv } from 'vite';
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
   const apiTarget = env.VITE_FORGE_API_TARGET || 'http://localhost:8081';
+  const runtimeTarget = env.VITE_FORGE_RUNTIME_TARGET || 'http://localhost:8082';
   const channelTarget = env.VITE_FORGE_CHANNEL_TARGET || 'http://localhost:8084';
 
   return {
@@ -18,6 +19,12 @@ export default defineConfig(({ mode }) => {
       host: '0.0.0.0',
       port: 5173,
       proxy: {
+        // 会话、知识库、问答属于数据面 forge-runtime，必须先于通用 /api 匹配
+        '/api/v1/sessions': { target: runtimeTarget, changeOrigin: true },
+        '/api/v1/messages': { target: runtimeTarget, changeOrigin: true },
+        '/api/v1/knowledge-bases': { target: runtimeTarget, changeOrigin: true },
+        '/api/v1/documents': { target: runtimeTarget, changeOrigin: true },
+        '/api/v1/ask': { target: runtimeTarget, changeOrigin: true },
         '/api': { target: apiTarget, changeOrigin: true },
         '/actuator': { target: apiTarget, changeOrigin: true },
         '/channels': { target: channelTarget, changeOrigin: true },

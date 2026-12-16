@@ -19,6 +19,24 @@ public final class ErrorCodes {
     public static final String AUDIT_WRITE_FAILED = "AUDIT_WRITE_FAILED";
     public static final String INTERNAL_ERROR = "INTERNAL_ERROR";
 
+    // P1 知识问答闭环：只允许追加，禁止改变既有语义。
+    public static final String KNOWLEDGE_BASE_NOT_FOUND = "KNOWLEDGE_BASE_NOT_FOUND";
+    public static final String KNOWLEDGE_BASE_KEY_EXISTS = "KNOWLEDGE_BASE_KEY_EXISTS";
+    public static final String DOCUMENT_NOT_FOUND = "DOCUMENT_NOT_FOUND";
+    public static final String DOCUMENT_CONTENT_MISSING = "DOCUMENT_CONTENT_MISSING";
+    public static final String INVALID_FILE_TYPE = "INVALID_FILE_TYPE";
+    public static final String FILE_TOO_LARGE = "FILE_TOO_LARGE";
+    public static final String EMPTY_DOCUMENT = "EMPTY_DOCUMENT";
+    public static final String INGESTION_FAILED = "INGESTION_FAILED";
+    public static final String SESSION_NOT_FOUND = "SESSION_NOT_FOUND";
+    public static final String MESSAGE_NOT_FOUND = "MESSAGE_NOT_FOUND";
+    public static final String INVALID_FEEDBACK = "INVALID_FEEDBACK";
+    public static final String MODEL_ALIAS_NOT_FOUND = "MODEL_ALIAS_NOT_FOUND";
+    public static final String MODEL_PROVIDER_ERROR = "MODEL_PROVIDER_ERROR";
+    public static final String EMBEDDING_DIMENSION_MISMATCH = "EMBEDDING_DIMENSION_MISMATCH";
+    public static final String MODEL_GATEWAY_UNAVAILABLE = "MODEL_GATEWAY_UNAVAILABLE";
+    public static final String INVALID_PAGE_TOKEN = "INVALID_PAGE_TOKEN";
+
     private ErrorCodes() {
     }
 }

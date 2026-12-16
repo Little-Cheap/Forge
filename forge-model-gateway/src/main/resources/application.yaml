@@ -57,6 +57,22 @@ forge:
       - forge-economy
       - forge-reasoning
       - forge-embedding
+  model:
+    embedding-dimension: ${FORGE_EMBEDDING_DIMENSION:1024}
+    fallback-to-mock: ${FORGE_MODEL_FALLBACK_TO_MOCK:false}
+    chat-aliases:
+      - forge-standard
+      - forge-economy
+      - forge-reasoning
+    embedding-alias: forge-embedding
+    provider:
+      openai:
+        # 留空则全部别名走本地 Mock Provider；生产请由 K8s Secret / 环境变量注入
+        api-key: ${OPENAI_API_KEY:}
+        base-url: ${OPENAI_BASE_URL:https://api.openai.com/v1}
+        chat-model: ${OPENAI_CHAT_MODEL:gpt-4.1-mini}
+        embedding-model: ${OPENAI_EMBEDDING_MODEL:text-embedding-3-small}
+        timeout-seconds: ${OPENAI_TIMEOUT_SECONDS:60}
 
 management:
   endpoints:

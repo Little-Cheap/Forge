@@ -1,13 +1,17 @@
 package com.forge.runtime;
 
 import com.forge.common.config.ForgeProperties;
+import com.forge.runtime.config.AskProperties;
+import com.forge.runtime.config.AuditClientProperties;
+import com.forge.runtime.config.KnowledgeProperties;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.ConfigurableApplicationContext;
 
 @SpringBootApplication
-@EnableConfigurationProperties(ForgeProperties.class)
+@EnableConfigurationProperties({ForgeProperties.class, KnowledgeProperties.class,
+        AskProperties.class, AuditClientProperties.class})
 public class ForgeRuntimeApplication {
 
     public static void main(String[] args) {

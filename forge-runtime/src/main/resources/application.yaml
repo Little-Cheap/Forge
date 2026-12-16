@@ -29,6 +29,8 @@ spring:
       host: ${FORGE_REDIS_HOST:localhost}
       port: ${FORGE_REDIS_PORT:6379}
       timeout: 2s
+  codec:
+    max-in-memory-size: ${FORGE_CODEC_MAX_MEMORY:8MB}
 
 mybatis-plus:
   configuration:
@@ -49,10 +51,34 @@ forge:
   internal:
     token: ${FORGE_INTERNAL_TOKEN:local-internal-token}
   audit:
-    enabled: false
+    enabled: true
+  audit-client:
+    enabled: ${FORGE_AUDIT_CLIENT_ENABLED:true}
+    base-url: ${FORGE_API_URL:http://localhost:8081}
+    timeout-ms: ${FORGE_AUDIT_CLIENT_TIMEOUT_MS:3000}
   gateway:
     base-url: ${FORGE_MODEL_GATEWAY_URL:http://localhost:8083}
-    timeout-ms: 3000
+    timeout-ms: 60000
+  knowledge:
+    max-upload-bytes: ${FORGE_KNOWLEDGE_MAX_UPLOAD_BYTES:5242880}
+    chunk-size: ${FORGE_KNOWLEDGE_CHUNK_SIZE:600}
+    chunk-overlap: ${FORGE_KNOWLEDGE_CHUNK_OVERLAP:80}
+    default-top-k: ${FORGE_KNOWLEDGE_TOP_K:5}
+    max-top-k: 20
+    min-score: ${FORGE_KNOWLEDGE_MIN_SCORE:0.12}
+    embedding-batch-size: ${FORGE_KNOWLEDGE_EMBED_BATCH:16}
+    embedding-dimension: ${FORGE_EMBEDDING_DIMENSION:1024}
+    chunk-preview-limit: 50
+  ask:
+    agent-id: ${FORGE_ASK_AGENT_ID:018f0000-0000-7000-8000-000000000201}
+    agent-version-id: ${FORGE_ASK_AGENT_VERSION_ID:018f0000-0000-7000-8000-000000000202}
+    model-alias: ${FORGE_ASK_MODEL_ALIAS:forge-standard}
+    history-messages: ${FORGE_ASK_HISTORY_MESSAGES:6}
+    timeout-seconds: ${FORGE_ASK_TIMEOUT_SECONDS:90}
+    high-confidence: 0.55
+    medium-confidence: 0.30
+    max-citations: 6
+    max-question-chars: 4000
 
 management:
   endpoints:

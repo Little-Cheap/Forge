@@ -88,3 +88,135 @@ export interface ApiFieldError {
   field?: string;
   message?: string;
 }
+
+export interface KnowledgeBaseView {
+  id: string;
+  key: string;
+  name: string;
+  description: string | null;
+  visibility: 'tenant' | 'admins';
+  status: string;
+  docCount: number;
+  chunkCount: number;
+  createdAt: string | null;
+  updatedAt: string | null;
+}
+
+export interface CreateKnowledgeBaseRequest {
+  name: string;
+  description?: string;
+  visibility?: 'tenant' | 'admins';
+}
+
+export interface DocumentView {
+  id: string;
+  kbId: string;
+  title: string;
+  sourceType: string;
+  sourceUri: string | null;
+  version: number;
+  status: 'pending' | 'parsing' | 'ready' | 'partial_failed' | 'failed' | 'offline';
+  chunkCount: number;
+  tokenCount: number;
+  contentLength: number;
+  error: string | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+}
+
+export interface ChunkView {
+  id: string;
+  seq: number;
+  content: string;
+  tokenCount: number;
+}
+
+export interface DocumentDetailView {
+  document: DocumentView;
+  chunks: ChunkView[];
+}
+
+export interface RetrievalHit {
+  index: number;
+  chunkId: string;
+  documentId: string;
+  documentTitle: string;
+  kbId: string;
+  kbName: string;
+  seq: number;
+  content: string;
+  score: number;
+}
+
+export interface RetrievalResponse {
+  query: string;
+  hits: RetrievalHit[];
+  topScore: number;
+}
+
+export interface AskSessionView {
+  id: string;
+  title: string;
+  channel: string;
+  status: string;
+  messageCount: number;
+  lastActiveAt: string | null;
+  createdAt: string | null;
+}
+
+export interface CitationView {
+  index: number;
+  chunkId: string;
+  documentId: string;
+  documentTitle: string;
+  kbId: string;
+  kbName: string;
+  seq: number;
+  snippet: string;
+  score: number;
+}
+
+export interface AskMessageView {
+  id: string;
+  sessionId: string;
+  role: 'user' | 'assistant';
+  content: string;
+  citations: CitationView[];
+  confidence: 'high' | 'medium' | 'low' | null;
+  status: string;
+  model: string | null;
+  mock: boolean;
+  feedback: 'positive' | 'negative' | null;
+  feedbackReason: string | null;
+  feedbackComment: string | null;
+  latencyMs: number | null;
+  createdAt: string | null;
+}
+
+export interface AskAnswer {
+  messageId: string;
+  sessionId: string;
+  answer: string;
+  citations: CitationView[];
+  confidence: 'high' | 'medium' | 'low';
+  fallback: boolean;
+  mock: boolean;
+  model: string;
+  latencyMs: number;
+  usage: { inputTokens: number; outputTokens: number; estimated: boolean };
+}
+
+export interface GatewayStatus {
+  provider: string;
+  mock: boolean;
+  note: string;
+}
+
+export type FeedbackRating = 'positive' | 'negative';
+export type FeedbackReason = 'inaccurate' | 'incomplete' | 'outdated' | 'irrelevant';
+
+export interface FeedbackRequest {
+  rating: FeedbackRating;
+  reason?: FeedbackReason;
+  comment?: string;
+}

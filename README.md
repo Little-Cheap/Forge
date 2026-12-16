@@ -1,12 +1,54 @@
 # Forge 平台
 
-多租户 Agent 平台，P0（M0 基础设施）代码骨架。本仓库按照 `docs/architecture/` 与
-`docs/product/04-v1-detailed-design.md` 实现：四个服务可编译启动，本地依赖一条命令拉起，
-P0 表模型与 RLS 已落地，写操作审计、健康检查与基础配置管理可用。
+多租户 Agent 平台。P0（M0 基础设施）+ P1（知识问答闭环）已落地：四个服务可编译启动，
+本地依赖一条命令拉起，P0 表模型与 RLS、写操作审计、健康检查与配置管理可用；
+P1 支持 txt/md 知识库摄取与 pgvector 检索、Mock/OpenAI 兼容模型网关、带引用的 SSE 流式问答、
+会话消息持久化与答案反馈。
 
-本轮**包含** `forge-console` React 控制台：问答、工单、知识库、质量看板与租户/审计/功能开关管理页；
-其中身份、租户、功能开关、审计与渠道健康走真实接口。仍**不包含**：问答/工单/知识库/看板的业务接口、
-应用构建/部署执行（全部返回 501）、完整 Agent 运行时与渠道协议实现，这些页面用明确空状态占位，不伪造数据。
+本轮**包含** `forge-console` React 控制台：问答页已接真实流式接口（引用、置信度、反馈），
+知识库页已接真实上传、列表、状态、重建索引与删除；身份、租户、功能开关、审计与渠道健康继续走真实接口。
+仍**不包含**：工单、质量看板、应用构建/部署执行（返回 501）、完整 Agent 工具调用循环与渠道协议实现，
+这些页面用明确空状态占位，不伪造数据。
+
+## 0. P1 知识问答闭环（本次实现）
+
+| 能力 | 实现 |
+| --- | --- |
+| 知识库 | 创建/列表/详情/删除；可见范围 `tenant` / `admins`；租户隔离 + RLS |
+| 文档 | 上传 txt/md（≤5 MB）→ UTF-8 解析 → 段落/标题分块（600 字、80 重叠）→ 批量向量化 → 写入 `kb.document_chunk.embedding`（pgvector 1024 维） |
+| 索引维护 | 文档列表（游标分页）、分块预览、重建索引、软删下线 |
+| 检索 | `POST /api/v1/knowledge-bases/{id}:query`；SQL 阶段按租户、知识库可见范围、文档状态过滤；返回相似度与片段 |
+| 模型网关 | OpenAI 兼容 Provider + 本地 Mock Provider；按别名路由；`OPENAI_API_KEY` 为空时自动 Mock；响应头与状态接口标注 provider/mock |
+| 问答 | 检索 → 组装上下文 → 模型流式生成 → 答案 + 引用持久化；无命中时明确兜底不调用模型编造 |
+| 接口 | 会话 CRUD、消息列表、SSE/JSON 问答、消息反馈；统一 RFC 9457 错误模型；写操作经 forge-api 内部接口落审计 |
+| 控制台 | 问答页流式输出、引用抽屉、置信度、正负反馈；知识库页上传、状态、分块预览、重建索引、删除 |
+
+关键接口：
+
+```text
+GET    /api/v1/knowledge-bases
+POST   /api/v1/knowledge-bases
+GET    /api/v1/knowledge-bases/{id}
+DELETE /api/v1/knowledge-bases/{id}
+POST   /api/v1/knowledge-bases/{id}:query
+GET    /api/v1/knowledge-bases/{id}/documents?pageSize=&pageToken=
+POST   /api/v1/documents                       (multipart: kbId, file)
+GET    /api/v1/documents/{id}                  (含分块预览)
+DELETE /api/v1/documents/{id}
+POST   /api/v1/documents/{id}:reindex
+POST   /api/v1/sessions
+GET    /api/v1/sessions?pageSize=
+GET    /api/v1/sessions/{id}
+PATCH  /api/v1/sessions/{id}
+DELETE /api/v1/sessions/{id}
+GET    /api/v1/sessions/{id}/messages
+POST   /api/v1/sessions/{id}/messages          (Accept: text/event-stream 或 application/json)
+POST   /api/v1/messages/{id}/feedback
+GET    /api/v1/ask/gateway-status              (控制台 Mock/真实模型标注)
+```
+
+SSE 事件顺序：`run.started` → `retrieval.completed` → `text.delta`（多次）→ `text.done`（答案落库后）
+→ `run.completed`；失败时发送 `run.failed`。答案与引用持久化成功后才发 `text.done`，断线不会留下半条答案。
 
 ## 1. 模块结构
 
@@ -17,8 +59,8 @@ forge-contracts/          API DTO、审计事件、事件信封
 forge-plugins/
   forge-plugin-spi/       模型/检索/工具/渠道/沙箱/执行引擎/应用部署 SPI
 forge-api/                控制面（Spring MVC）：租户、功能开关、审计查询、内部审计写入、应用 501
-forge-runtime/            数据面（Spring WebFlux）：会话/Run/审批/知识库 501 骨架
-forge-model-gateway/      模型网关（Spring WebFlux）：OpenAI 兼容接口 + Mock Provider
+forge-runtime/            数据面（Spring WebFlux）：知识库摄取/检索、问答会话、SSE 流式、反馈
+forge-model-gateway/      模型网关（Spring WebFlux）：OpenAI 兼容接口 + Mock Provider + Embeddings
 forge-channel-gateway/    渠道网关（Spring WebFlux）：Webhook 501 骨架 + /channels/health
 forge-console/            React 19 + Vite 6 控制台（Ant Design / TanStack Query / ECharts）
 deploy/compose/           本地 PostgreSQL(pgvector) / Redis / MinIO
@@ -55,9 +97,10 @@ make up
 | `make build` | 编译打包四个服务 |
 | `make migrate` | 以 migrate-only 模式执行全部 schema 迁移（含本地种子） |
 | `make run` | 后台启动四个服务（local profile，日志在 `.run/`） |
-| `make verify` | 11 项冒烟验证：健康、租户隔离、审计落库、501、Mock 模型 |
+| `make verify` | 冒烟验证：健康、租户隔离、审计、模型网关，以及 P1 知识库摄取/检索/SSE 问答/反馈 |
 | `make console` | 启动前端控制台（首次自动 `npm ci`，Vite 默认 5173） |
 | `make console-build` | 前端生产构建（`tsc -b && vite build`） |
+| `make console-check` | 前端 lint + 单测 + 构建 |
 | `make down` | 停止服务并关闭依赖 |
 | `make test` | 单元测试（Testcontainers 用例默认跳过） |
 
@@ -89,10 +132,13 @@ cd forge-console && npm install && npm run dev
 
 | 前端路径 | 代理目标 | 说明 |
 | --- | --- | --- |
-| `/api/**`、`/actuator/**` | `http://localhost:8081` | forge-api |
+| `/api/v1/sessions/**`、`/api/v1/messages/**` | `http://localhost:8082` | forge-runtime 会话与问答 |
+| `/api/v1/knowledge-bases/**`、`/api/v1/documents/**` | `http://localhost:8082` | forge-runtime 知识库 |
+| `/api/v1/ask/**` | `http://localhost:8082` | 网关状态标注 |
+| 其他 `/api/**`、`/actuator/**` | `http://localhost:8081` | forge-api |
 | `/channels/**` | `http://localhost:8084` | forge-channel-gateway |
 
-代理目标可用 `VITE_FORGE_API_TARGET` / `VITE_FORGE_CHANNEL_TARGET` 覆盖；若前端独立部署，
+代理目标可用 `VITE_FORGE_API_TARGET` / `VITE_FORGE_RUNTIME_TARGET` / `VITE_FORGE_CHANNEL_TARGET` 覆盖；若前端独立部署，
 可设置 `VITE_FORGE_API_BASE` / `VITE_FORGE_CHANNEL_BASE` 直连后端，并在 forge-api 增加 CORS 白名单。
 
 开发态身份按后端现有 dev 模式携带 `X-Forge-Tenant`、`X-Forge-User`、`X-Forge-Roles`
@@ -101,8 +147,8 @@ cd forge-console && npm install && npm run dev
 覆盖，示例见 `forge-console/.env.example`。
 
 已接真实接口：`GET /api/v1/me`、`GET/PATCH /api/v1/tenants/{id}`、`GET/PUT/DELETE /api/v1/feature-flags`、
-`GET /api/v1/audit-logs`、`GET /channels/health`。问答、工单、知识库与质量看板的业务接口尚未实现，
-页面保留原型信息结构并显示明确空状态，不展示伪造的成功数据。
+`GET /api/v1/audit-logs`、`GET /channels/health`，以及 P1 全部知识库/文档/会话/问答/反馈接口。
+工单与质量看板仍显示明确空状态，不展示伪造的成功数据。
 
 前端质量检查：
 
@@ -116,8 +162,8 @@ npm run lint && npm test && npm run build
 | 服务 | 端口 | 健康检查 | 说明 |
 | --- | --- | --- | --- |
 | forge-api | 8081 | `/actuator/health` | 控制面 CRUD 与审计查询 |
-| forge-runtime | 8082 | `/actuator/health` | 会话/Run 等 501 骨架 |
-| forge-model-gateway | 8083 | `/actuator/health` | `/v1/models`、`/v1/chat/completions` |
+| forge-runtime | 8082 | `/actuator/health` | 知识库摄取/检索、会话、SSE 问答 |
+| forge-model-gateway | 8083 | `/actuator/health` | `/v1/models`、`/v1/chat/completions`、`/v1/embeddings`、`/v1/gateway/status` |
 | forge-channel-gateway | 8084 | `/channels/health` | 渠道 Webhook 501 骨架 |
 | forge-console | 5173 | Vite 页面 | 控制台开发服务器（`make console`） |
 | PostgreSQL | 5432 | `pg_isready` | 数据库 `forge` |
@@ -144,23 +190,57 @@ curl -s -X PUT localhost:8081/api/v1/feature-flags/app.platform.enabled \
 # 查询审计
 curl -s 'localhost:8081/api/v1/audit-logs?action=feature.flag.update'
 
-# 模型网关（非流式）
+# 模型网关（非流式 / 流式 / 向量化）
 curl -s localhost:8083/v1/chat/completions \
   -H 'Content-Type: application/json' \
   -d '{"model":"forge-standard","messages":[{"role":"user","content":"你好"}]}'
 
-# 模型网关（SSE 流式）
 curl -N localhost:8083/v1/chat/completions \
   -H 'Content-Type: application/json' \
   -d '{"model":"forge-standard","stream":true,"messages":[{"role":"user","content":"你好"}]}'
 
-# 运行时骨架：501 + RFC 9457
-curl -i localhost:8082/api/v1/sessions
+curl -s localhost:8083/v1/embeddings \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"forge-embedding","input":["年假怎么算"]}'
+
+# P1：创建知识库 → 上传文档 → 检索 → 问答（写操作需要管理员角色）
+H_TENANT='X-Forge-Tenant: 018f0000-0000-7000-8000-000000000001'
+H_USER='X-Forge-User: 018f0000-0000-7000-8000-000000000101'
+H_ROLES='X-Forge-Roles: tenant_admin,agent_developer'
+KB_ID=$(curl -s -X POST localhost:8082/api/v1/knowledge-bases \
+  -H "$H_TENANT" -H "$H_USER" -H "$H_ROLES" -H 'Content-Type: application/json' \
+  -d '{"name":"人事制度库","visibility":"tenant"}' \
+  | grep -o '"id":"[^"]*"' | head -1 | cut -d'"' -f4)
+
+printf '# 年假制度\n\n入职满一年后享有带薪年假，满 1 年 5 天，满 5 年 10 天。\n' > /tmp/leave.md
+curl -s -X POST localhost:8082/api/v1/documents \
+  -H "$H_TENANT" -H "$H_USER" -H "$H_ROLES" \
+  -F "kbId=${KB_ID}" -F 'file=@/tmp/leave.md;type=text/markdown'
+
+curl -s -X POST "localhost:8082/api/v1/knowledge-bases/${KB_ID}:query" \
+  -H "$H_TENANT" -H "$H_USER" -H 'Content-Type: application/json' \
+  -d '{"query":"入职多久有年假","topK":3}'
+
+# 非流式问答；返回 messageId、answer、citations、confidence
+curl -s -X POST localhost:8082/api/v1/sessions \
+  -H "$H_TENANT" -H "$H_USER" -H 'Content-Type: application/json' -d '{}'
+# 将返回的会话 id 填入 SESSION_ID
+curl -s -X POST "localhost:8082/api/v1/sessions/${SESSION_ID}/messages" \
+  -H "$H_TENANT" -H "$H_USER" -H 'Content-Type: application/json' \
+  -H 'Accept: application/json' -d '{"content":"入职多久有年假？"}'
+
+# SSE 流式问答
+curl -N -X POST "localhost:8082/api/v1/sessions/${SESSION_ID}/messages" \
+  -H "$H_TENANT" -H "$H_USER" -H 'Content-Type: application/json' \
+  -H 'Accept: text/event-stream' -d '{"content":"年假没休完怎么办？"}'
 
 # 前端控制台（另开终端，阻塞进程）
 make console
 # 浏览器打开 http://localhost:5173
 ```
+
+> 未配置 `OPENAI_API_KEY` 时，问答与向量化均走本地 Mock Provider；控制台顶部会显示橙色
+> 「Mock 模型」标签，答案文本也会带 Mock 标识。检索、引用、会话与审计仍走真实数据库链路。
 
 错误响应统一为 `application/problem+json`，包含 `code`、`traceId` 与字段级 `errors`：
 
@@ -193,6 +273,17 @@ make console
 | `FORGE_MOCK_ENABLED` | `true` | 是否启用 Mock 模型 |
 | `FORGE_MOCK_DELAY_MS` | `0` | 流式/非流式模拟延迟 |
 | `FORGE_MOCK_ERROR_RATE` | `0.0` | 模拟供应商错误概率 |
+| `OPENAI_API_KEY` | 空 | 留空则全部别名走 Mock；填写后启用 OpenAI 兼容 Provider |
+| `OPENAI_BASE_URL` | `https://api.openai.com/v1` | 可指向 vLLM / Ollama / 企业网关 |
+| `OPENAI_CHAT_MODEL` | `gpt-4.1-mini` | chat 别名实际调用的模型 |
+| `OPENAI_EMBEDDING_MODEL` | `text-embedding-3-small` | 向量模型，请求会带 `dimensions=1024` |
+| `FORGE_EMBEDDING_DIMENSION` | `1024` | 必须与 `kb.document_chunk.embedding` 维度一致 |
+| `FORGE_MODEL_FALLBACK_TO_MOCK` | `false` | 真实供应商失败时是否显式降级 Mock（生产建议 false） |
+| `FORGE_KNOWLEDGE_MAX_UPLOAD_BYTES` | `5242880` | 单文档上传上限（5 MB） |
+| `FORGE_KNOWLEDGE_CHUNK_SIZE` / `_OVERLAP` | `600` / `80` | 分块大小与重叠字符数 |
+| `FORGE_KNOWLEDGE_MIN_SCORE` | `0.12` | 检索最低余弦相似度，低于该值的片段不进入上下文 |
+| `FORGE_AUDIT_CLIENT_ENABLED` | `true` | 运行时是否通过内部接口写审计 |
+| `FORGE_API_URL` | `http://localhost:8081` | 运行时调用审计接口的地址 |
 | `FORGE_TRACING_ENABLED` | `false` | OTel 链路（M0 默认关闭） |
 
 本地数据库角色与密码见 `deploy/compose/postgres/init/01-init-schemas.sql`，仅用于本地；
@@ -211,10 +302,13 @@ make console
   `id = current_setting(...)`。未设置租户时查询返回空、写入被拒绝（失败关闭）。
 - MyBatis 语句由 `TenantRlsInterceptor` 在事务内注入租户；JdbcTemplate（审计）由
   `TenantRlsSupport` 显式注入。**所有租户数据访问必须带事务**，否则直接报错。
+- P1 运行时的 JDBC 访问统一走 `TenantJdbc`：在同一事务内设置 `forge.tenant_id`，
+  跨 boundedElastic 线程也不会丢失租户上下文；知识库/文档/会话/消息全部启用 RLS。
 - 审计日志只允许追加：迁移中撤销了应用角色对 `audit.audit_log` 的 UPDATE/DELETE。
 - 分区表已创建 2026-12 至 2027-02 的月分区；自动分区维护任务尚未实现（见第 10 节）。
 
-当前迁移统计：6 个 schema、7 个 Flyway 迁移、57 条 RLS 策略。
+当前迁移统计：6 个 schema、8 个 Flyway 迁移文件（P1 新增 `rt.session_message` 与 kb 文档列/索引）、
+58 条 RLS 策略。
 
 ## 8. 审计设计
 
@@ -226,17 +320,30 @@ make console
   令牌或密钥。
 - 其他服务通过 `POST /internal/v1/audit/events`（`X-Forge-Internal-Token` + `X-Forge-Tenant`）
   批量写入；审计 schema 归 forge-api 所有。
+- P1 运行时已接入该内部接口（`AuditClient`，异步、失败只告警不回滚业务）。写操作审计动作：
+  `knowledge.base.create/delete`、`document.upload/reindex/delete`、`ask.session.create/delete`、
+  `ask.message.send`、`ask.feedback.submit`；审计内容只含资源 ID、分块数、置信度、耗时等摘要，
+  不记录问题、答案与文档正文。
 - 审计失败不会回滚业务，但会记录 ERROR 日志与 `forge_audit_write_failures_total` 指标；
   Outbox 重试在 M1 实现。
 
 ## 9. 验证结果（本地实测）
 
-- `mvn test`：5 个用例通过（哈希链规范化 2、ArchUnit 3）；Testcontainers 越权用例默认跳过。
-- `make verify`：11/11 通过，覆盖四个服务健康检查、`/api/v1/me`、跨租户 404、
-  功能开关写入、审计可查、运行时 501、模型网关非流式与 SSE。
-- 数据库实测：迁移全部 `success=t`；`forge_api` 在无租户上下文时查询 `cp.tenant` 返回 0 行；
-  尝试 `UPDATE audit.audit_log` 返回 `permission denied`。
-- 审计链实测：`seq` 连续，`prev_hash` 正确串联，`chain_head.last_hash` 与最后一条一致。
+- `mvn test`：14 个用例通过（ArchUnit 3、审计哈希链 2、Mock Embedding 3、分块 4、提示词/置信度 2）。
+- `forge-console`：`npm run lint` 0 error、`npm test` 11 个用例通过、`npm run build` 通过。
+- 数据库：PostgreSQL 17 + pgvector，`rt.flyway_schema_history` 中 V1–V4 全部 `success=t`；
+  `rt.session_message`、`kb.document`、`kb.document_chunk`、`rt.session`、`kb.knowledge_base`
+  均为 `rowsecurity=t`、`forcerowsecurity=t`。
+- `tools/verify.sh`：24/24 通过，覆盖四个服务健康、租户 404、配置写入审计、Mock/真实 Provider 状态、
+  Embeddings、非流式/SSE 模型调用、知识库创建、文档上传解析、检索命中、跨租户 404、
+  会话、非流式问答（答案+引用）、SSE 问答、反馈落库、消息持久化、`document.upload` 与
+  `ask.message.send` 审计可查。
+- RLS 直连验证（以 `forge_runtime` 角色）：未设置 `forge.tenant_id` 时 `kb.document` 返回 0 行；
+  设置 demo 租户可见数据；设置其他租户返回 0 行。
+- 审计内容实测只含资源 ID、分块数、置信度、耗时与反馈标签，不含问题/答案/文档正文。
+- OpenAI 兼容 Provider：用本地假上游（SSE chat + 1024 维 embeddings）验证了别名路由、
+  `/v1/gateway/status` 标注（`provider=openai-compatible, mock=false`）、非流式与流式对话；
+  尚未使用真实 OpenAI/企业网关密钥联调。
 
 复现：
 
@@ -257,20 +364,33 @@ mvn -pl forge-api -am -DexcludedGroups= -Dgroups=integration test
 | IAM / OIDC | M0 未引入 Spring Security，用 `X-Forge-*` 请求头模拟身份，且仅允许 local | M1 接入 OIDC Resource Server + JWT 租户声明 |
 | 租户创建 | 只有 seed 的 demo 租户；创建/删除需平台管理员，未开放 API | M1 提供平台管理员接口与双人审批 |
 | 应用部署 | 全部 501，仅 `AppRuntimeProvisioner` 空实现 | P1 按 07 文档实现 |
-| Agent 运行时 / 渠道 | 仅 501 骨架与 SPI | M3 / M6 |
+| Agent 运行时 | 已实现问答最小闭环（检索→上下文→模型→引用）；工具调用循环、Run 状态机与审批仍未实现 | M3 |
+| 渠道 | 仅 501 骨架与 SPI | M6 |
+| 知识格式 | P1 仅 txt/md，同步摄取；PDF/Word/网页与 OCR 未支持 | P2 引入解析器与异步任务 |
+| 知识 ACL | 仅 `tenant` / `admins` 两级可见范围；用户组、部门、文档级 ACL 未实现 | IAM 完成后补齐，仍保持 SQL 阶段过滤 |
+| 原文存储 | 暂存 `kb.document.content` 文本列以便重建索引 | 接入 MinIO 后迁移，DB 只留元数据 |
+| 会话状态 | 消息落 `rt.session_message`，未接入 agentscope 状态仓库；无 `Last-Event-ID` 断线续传 | M3 与运行时状态统一 |
+| 引用校验 | 以系统提示词约束 + 检索片段为准，未做 EX-03 引用一致性校验 | P2 增加引用对齐与无依据检测 |
+| 模型计量 | 网关未写 `gw.usage_record`、无配额与成本看板 | M4 计量与限流 |
+| 真实模型 | OpenAI 兼容 Provider 已用本地假上游验证路由/流式/embeddings；尚未用真实 OpenAI 或企业网关密钥联调；Mock 全链路已跑通 | 用企业网关密钥联调并压测 |
+| 摄取失败 | `kb.ingestion_job` 记录 queued/running/succeeded/failed；同步失败不自动重试 | P2 队列化 + 退避重试 |
+| 审计 | 运行时已调用内部审计接口；失败写请求未统一记录 | M1 Outbox + 失败审计 |
+| 转人工 | 控制台按钮置灰，工单接口未实现 | 工单模块上线后接入 |
 | 对象存储 | Compose 已拉起 MinIO，服务尚未读写 | M3 产物与知识库接入 |
 | 分区维护 | 仅手工创建 3 个月分区 | 增加定时任务或 pg_partman |
-| 审计投递 | forge-api 内同步 JDBC 写入；内部批量接口已就绪，其他服务尚未调用 | M1 Outbox + 重试与校验任务 |
+| 审计投递 | forge-api 同步 JDBC 写入；运行时经内部批量接口异步写入，失败只告警 | M1 Outbox + 重试与校验任务 |
 | 日志 | 文本日志 + traceId/tenantId MDC | 后续切换 JSON 编码 |
 | 追踪 | OTel 依赖已引入但默认关闭 | 接入 OTLP Collector 后开启 |
 | 插件模块 | 只创建 `forge-plugin-spi`；`forge-plugin-model/tool/channel` 待首个真实适配器出现时创建 | M2/M5/M6 |
 | 镜像 | 未配置 Jib/CI | 部署阶段补充 |
 | 文档表结构偏差 | `cp.team_member` 增加 `tenant_id` 以满足 RLS 规则；`cp.app*` 按 07 文档不迁移 | 与架构师确认后回写文档 |
 
-## 11. 下一步（M1 建议）
+## 11. 下一步
 
-1. 引入 Spring Security + OIDC，移除 dev 请求头；租户上下文改由 JWT `tid` 注入。
-2. 实现租户创建、用户/角色绑定与权限点初始化，补齐控制台所需接口。
-3. 审计 Outbox + 定时校验哈希链，补内部审计写入的客户端与重试。
-4. 增加 Testcontainers 越权用例到 CI，覆盖连接池复用与跨租户写。
-5. 控制台继续接入问答/工单/知识库/看板接口，并补 OpenAPI 契约生成（基于现有 DTO）。
+1. 用真实模型密钥联调 OpenAI 兼容 Provider，验证 1024 维 embedding、流式增量与错误降级开关。
+2. 摄取异步化：上传只登记 `ingestion_job`，由 worker 解析/向量化，失败退避重试；支持 PDF/Word/网页。
+3. 引用一致性（EX-03）：校验答案中的 `[n]` 是否对应真实片段，无依据结论降级为兜底并提示。
+4. 补齐知识 ACL：用户组/部门/文档级 ACL，继续在 SQL 阶段过滤，不把过滤放到前端。
+5. 网关计量：写 `gw.usage_record`、按租户配额与限流，控制台增加模型用量看板。
+6. IAM/OIDC：移除 dev 请求头，租户与角色由 JWT 注入；把 `X-Forge-Roles` 校验替换为权限点。
+7. 控制台继续接入工单与质量看板；引用支持跳转原文页；SSE 支持断线续传。
