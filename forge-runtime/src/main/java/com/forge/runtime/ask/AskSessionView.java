@@ -8,6 +8,8 @@ public record AskSessionView(
         String title,
         String channel,
         String status,
+        String mode,
+        String ticketId,
         long messageCount,
         OffsetDateTime lastActiveAt,
         OffsetDateTime createdAt) {

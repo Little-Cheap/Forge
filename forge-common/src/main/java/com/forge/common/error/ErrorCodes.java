@@ -37,6 +37,12 @@ public final class ErrorCodes {
     public static final String MODEL_GATEWAY_UNAVAILABLE = "MODEL_GATEWAY_UNAVAILABLE";
     public static final String INVALID_PAGE_TOKEN = "INVALID_PAGE_TOKEN";
 
+    // P1 工单闭环：只允许追加，禁止改变既有语义。
+    public static final String TICKET_NOT_FOUND = "TICKET_NOT_FOUND";
+    public static final String TICKET_TRANSITION_INVALID = "TICKET_TRANSITION_INVALID";
+    public static final String TICKET_ASSIGNEE_INVALID = "TICKET_ASSIGNEE_INVALID";
+    public static final String TICKET_CONTEXT_MISSING = "TICKET_CONTEXT_MISSING";
+
     private ErrorCodes() {
     }
 }

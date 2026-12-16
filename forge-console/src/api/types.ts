@@ -159,6 +159,8 @@ export interface AskSessionView {
   title: string;
   channel: string;
   status: string;
+  mode: 'ai' | 'collab' | 'human';
+  ticketId: string | null;
   messageCount: number;
   lastActiveAt: string | null;
   createdAt: string | null;
@@ -219,4 +221,140 @@ export interface FeedbackRequest {
   rating: FeedbackRating;
   reason?: FeedbackReason;
   comment?: string;
+}
+
+export type TicketType = 'consult' | 'incident' | 'complaint' | 'request' | 'other';
+export type TicketPriority = 'P0' | 'P1' | 'P2' | 'P3';
+export type TicketStatus =
+  | 'pending'
+  | 'in_progress'
+  | 'pending_approval'
+  | 'pending_confirm'
+  | 'resolved'
+  | 'closed'
+  | 'transferred';
+export type TicketSource = 'web_ask' | 'feishu_dm' | 'feishu_group' | 'manual';
+export type TicketQueue = 'mine' | 'unassigned' | 'overdue' | 'all';
+
+export interface TicketView {
+  id: string;
+  ticketNo: string;
+  title: string;
+  description: string | null;
+  type: TicketType;
+  priority: TicketPriority;
+  status: TicketStatus;
+  source: TicketSource;
+  requesterId: string;
+  requesterName: string;
+  contact: string | null;
+  assigneeId: string | null;
+  assigneeName: string | null;
+  groupName: string | null;
+  sessionId: string | null;
+  tags: string[];
+  firstResponseDueAt: string | null;
+  resolveDueAt: string | null;
+  firstRespondedAt: string | null;
+  resolvedAt: string | null;
+  closedAt: string | null;
+  reopenCount: number;
+  knowledgeGap: boolean;
+  firstResponseRemainingSeconds: number | null;
+  resolveRemainingSeconds: number | null;
+  firstResponseBreached: boolean;
+  resolveBreached: boolean;
+  createdAt: string | null;
+  updatedAt: string | null;
+}
+
+export interface TicketCommentView {
+  id: string;
+  ticketId: string;
+  authorId: string;
+  authorName: string;
+  visibility: 'public' | 'internal';
+  body: string;
+  createdAt: string | null;
+}
+
+export interface TicketEventView {
+  id: string;
+  ticketId: string;
+  type: string;
+  actorId: string | null;
+  actorName: string | null;
+  fromStatus: TicketStatus | null;
+  toStatus: TicketStatus | null;
+  detail: Record<string, unknown>;
+  createdAt: string | null;
+}
+
+export interface TicketDetailView {
+  ticket: TicketView;
+  sessionContext: {
+    sessionId?: string;
+    title?: string;
+    channel?: string;
+    question?: string;
+    answer?: string;
+    citations?: CitationView[];
+    messages?: Array<{ role: string; content: string; createdAt?: string; citations?: CitationView[] }>;
+    capturedAt?: string;
+  };
+  comments: TicketCommentView[];
+  events: TicketEventView[];
+}
+
+export interface TicketStats {
+  pending: number;
+  overdue: number;
+  resolvedToday: number;
+  avgFirstResponseMinutes: number | null;
+  total: number;
+}
+
+export interface MemberView {
+  id: string;
+  displayName: string;
+  email: string | null;
+  status: string;
+}
+
+export interface TicketQuery {
+  queue?: TicketQueue;
+  status?: TicketStatus | '';
+  priority?: TicketPriority | '';
+  type?: TicketType | '';
+  source?: TicketSource | '';
+  assigneeId?: string;
+  sort?: 'sla' | 'updated';
+  pageSize?: number;
+  pageToken?: string;
+}
+
+export interface CreateTicketRequest {
+  sessionId?: string;
+  title?: string;
+  type?: TicketType;
+  priority?: TicketPriority;
+  description?: string;
+  contact?: string;
+  tags?: string[];
+}
+
+export interface AssignTicketRequest {
+  assigneeId: string | null;
+  groupName?: string;
+  note?: string;
+}
+
+export interface TransitionTicketRequest {
+  status: TicketStatus;
+  note?: string;
+}
+
+export interface CreateTicketCommentRequest {
+  body: string;
+  visibility?: 'public' | 'internal';
 }

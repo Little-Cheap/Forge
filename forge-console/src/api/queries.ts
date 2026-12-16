@@ -6,16 +6,26 @@ import type {
   AuditLogQuery,
   AuditLogView,
   ChannelHealth,
+  AssignTicketRequest,
   CreateKnowledgeBaseRequest,
+  CreateTicketCommentRequest,
+  CreateTicketRequest,
   DocumentDetailView,
   DocumentView,
   FeatureFlagView,
   FeedbackRequest,
   GatewayStatus,
   KnowledgeBaseView,
+  MemberView,
   MeResponse,
   PageResponse,
   TenantView,
+  TicketCommentView,
+  TicketDetailView,
+  TicketQuery,
+  TicketStats,
+  TicketView,
+  TransitionTicketRequest,
   UpdateTenantRequest,
 } from './types';
 
@@ -32,6 +42,11 @@ const keys = {
   knowledgeBases: ['knowledge-bases'] as const,
   documents: (kbId: string) => ['knowledge-bases', kbId, 'documents'] as const,
   document: (documentId: string) => ['documents', documentId] as const,
+  tickets: ['tickets'] as const,
+  ticketPage: (query: TicketQuery) => ['tickets', 'page', query] as const,
+  ticketStats: ['tickets', 'stats'] as const,
+  ticket: (ticketId: string) => ['tickets', ticketId] as const,
+  ticketAssignees: ['tickets', 'assignees'] as const,
 };
 
 export function useMe() {
@@ -283,5 +298,107 @@ export function useDocumentDetail(documentId: string | undefined) {
     queryFn: ({ signal }) =>
       apiGet<DocumentDetailView>(`/api/v1/documents/${documentId}`, signal),
     enabled: Boolean(documentId),
+  });
+}
+
+export function buildTicketPath(query: TicketQuery): string {
+  const params = new URLSearchParams();
+  const append = (key: string, value: string | number | undefined) => {
+    if (value !== undefined && value !== '') {
+      params.set(key, String(value));
+    }
+  };
+  append('queue', query.queue);
+  append('status', query.status);
+  append('priority', query.priority);
+  append('type', query.type);
+  append('source', query.source);
+  append('assigneeId', query.assigneeId);
+  append('sort', query.sort);
+  append('pageSize', query.pageSize);
+  append('pageToken', query.pageToken);
+  const suffix = params.toString();
+  return suffix ? `/api/v1/tickets?${suffix}` : '/api/v1/tickets';
+}
+
+export function useTickets(query: TicketQuery) {
+  return useQuery({
+    queryKey: keys.ticketPage(query),
+    queryFn: ({ signal }) => apiGet<PageResponse<TicketView>>(buildTicketPath(query), signal),
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useTicketStats() {
+  return useQuery({
+    queryKey: keys.ticketStats,
+    queryFn: ({ signal }) => apiGet<TicketStats>('/api/v1/tickets/stats', signal),
+  });
+}
+
+export function useTicket(ticketId: string | undefined) {
+  return useQuery({
+    queryKey: keys.ticket(ticketId ?? ''),
+    queryFn: ({ signal }) => apiGet<TicketDetailView>(`/api/v1/tickets/${ticketId}`, signal),
+    enabled: Boolean(ticketId),
+  });
+}
+
+export function useTicketAssignees(enabled = true) {
+  return useQuery({
+    queryKey: keys.ticketAssignees,
+    queryFn: ({ signal }) => apiGet<MemberView[]>('/api/v1/tickets/assignees', signal),
+    enabled,
+    retry: 0,
+  });
+}
+
+export function useCreateTicket() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (request: CreateTicketRequest) => apiPost<TicketView>('/api/v1/tickets', request),
+    onSuccess: (ticket) => {
+      void queryClient.invalidateQueries({ queryKey: keys.tickets });
+      void queryClient.invalidateQueries({ queryKey: keys.sessions });
+      if (ticket.sessionId) {
+        void queryClient.invalidateQueries({ queryKey: keys.sessionMessages(ticket.sessionId) });
+      }
+    },
+  });
+}
+
+export function useAssignTicket() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ ticketId, request }: { ticketId: string; request: AssignTicketRequest }) =>
+      apiPost<TicketView>(`/api/v1/tickets/${ticketId}:assign`, request),
+    onSuccess: (ticket) => {
+      void queryClient.invalidateQueries({ queryKey: keys.tickets });
+      void queryClient.invalidateQueries({ queryKey: keys.ticket(ticket.id) });
+    },
+  });
+}
+
+export function useTransitionTicket() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ ticketId, request }: { ticketId: string; request: TransitionTicketRequest }) =>
+      apiPost<TicketView>(`/api/v1/tickets/${ticketId}:transition`, request),
+    onSuccess: (ticket) => {
+      void queryClient.invalidateQueries({ queryKey: keys.tickets });
+      void queryClient.invalidateQueries({ queryKey: keys.ticket(ticket.id) });
+    },
+  });
+}
+
+export function useAddTicketComment() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ ticketId, request }: { ticketId: string; request: CreateTicketCommentRequest }) =>
+      apiPost<TicketCommentView>(`/api/v1/tickets/${ticketId}/comments`, request),
+    onSuccess: (comment) => {
+      void queryClient.invalidateQueries({ queryKey: keys.tickets });
+      void queryClient.invalidateQueries({ queryKey: keys.ticket(comment.ticketId) });
+    },
   });
 }

@@ -25,6 +25,7 @@ export default defineConfig(({ mode }) => {
         '/api/v1/knowledge-bases': { target: runtimeTarget, changeOrigin: true },
         '/api/v1/documents': { target: runtimeTarget, changeOrigin: true },
         '/api/v1/ask': { target: runtimeTarget, changeOrigin: true },
+        '/api/v1/tickets': { target: runtimeTarget, changeOrigin: true },
         '/api': { target: apiTarget, changeOrigin: true },
         '/actuator': { target: apiTarget, changeOrigin: true },
         '/channels': { target: channelTarget, changeOrigin: true },

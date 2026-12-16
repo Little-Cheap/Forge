@@ -69,7 +69,8 @@ public class AskService {
         int limit = Math.min(Math.max(pageSize, 1), 100);
         UUID userId = requireUser(tenant);
         return tenantJdbc.read(tenant, jdbc -> jdbc.query("""
-                        SELECT s.id, s.title, s.channel, s.status, s.last_active_at, s.created_at,
+                        SELECT s.id, s.title, s.channel, s.status, s.mode, s.ticket_id,
+                               s.last_active_at, s.created_at,
                                (SELECT count(*) FROM rt.session_message m
                                  WHERE m.session_id = s.id AND m.tenant_id = s.tenant_id) AS message_count
                           FROM rt.session s
@@ -102,7 +103,8 @@ public class AskService {
         UUID sessionId = parseSessionId(sessionIdValue);
         UUID userId = requireUser(tenant);
         List<AskSessionView> views = tenantJdbc.read(tenant, jdbc -> jdbc.query("""
-                        SELECT s.id, s.title, s.channel, s.status, s.last_active_at, s.created_at,
+                        SELECT s.id, s.title, s.channel, s.status, s.mode, s.ticket_id,
+                               s.last_active_at, s.created_at,
                                (SELECT count(*) FROM rt.session_message m
                                  WHERE m.session_id = s.id AND m.tenant_id = s.tenant_id) AS message_count
                           FROM rt.session s
@@ -412,6 +414,8 @@ public class AskService {
                 rs.getString("title"),
                 rs.getString("channel"),
                 rs.getString("status"),
+                rs.getString("mode"),
+                rs.getString("ticket_id"),
                 rs.getLong("message_count"),
                 rs.getObject("last_active_at", OffsetDateTime.class),
                 rs.getObject("created_at", OffsetDateTime.class));

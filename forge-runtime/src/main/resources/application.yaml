@@ -56,6 +56,9 @@ forge:
     enabled: ${FORGE_AUDIT_CLIENT_ENABLED:true}
     base-url: ${FORGE_API_URL:http://localhost:8081}
     timeout-ms: ${FORGE_AUDIT_CLIENT_TIMEOUT_MS:3000}
+  member-directory:
+    base-url: ${FORGE_API_URL:http://localhost:8081}
+    timeout-ms: ${FORGE_MEMBER_DIRECTORY_TIMEOUT_MS:2000}
   gateway:
     base-url: ${FORGE_MODEL_GATEWAY_URL:http://localhost:8083}
     timeout-ms: 60000

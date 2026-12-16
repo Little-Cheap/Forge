@@ -219,12 +219,105 @@ if [ -n "${SESSION_ID}" ]; then
 fi
 
 echo
+echo "== P1 工单闭环：转人工 / 列表 / 指派 / 流转 / 评论 =="
+DEMO_AGENT="018f0000-0000-7000-8000-000000000102"
+DEMO_EMPLOYEE="018f0000-0000-7000-8000-000000000103"
+TICKET_JSON="${TMP_DIR}/ticket.json"
+TICKET_ID=""
+TICKET_NO=""
+if [ -n "${SESSION_ID:-}" ]; then
+  TICKET_CODE="$(curl -s -o "${TICKET_JSON}" -w '%{http_code}' -X POST "${RUNTIME}/api/v1/tickets" \
+    -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" \
+    -H "X-Forge-Roles: ${ROLES}" -H 'Content-Type: application/json' \
+    -d "{\"sessionId\":\"${SESSION_ID}\",\"type\":\"consult\",\"description\":\"verify.sh 转人工验证\"}")"
+  TICKET_ID="$(json_id "${TICKET_JSON}")"
+  TICKET_NO="$(grep -o '"ticketNo":"[^"]*"' "${TICKET_JSON}" | head -1 | cut -d'"' -f4)"
+  if [ "${TICKET_CODE}" = "201" ] && [ -n "${TICKET_ID}" ] && [ -n "${TICKET_NO}" ]; then
+    echo "PASS 问答转人工创建工单（${TICKET_NO}）"
+    PASS=$((PASS + 1))
+  else
+    echo "FAIL 问答转人工创建工单（HTTP ${TICKET_CODE}）"
+    sed -n '1,8p' "${TICKET_JSON}"
+    FAIL=$((FAIL + 1))
+  fi
+fi
+
+if [ -n "${TICKET_ID}" ]; then
+  check_body_contains "工单列表包含新工单" "${TICKET_NO}" \
+    "${RUNTIME}/api/v1/tickets?queue=all&pageSize=50" \
+    -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" -H "X-Forge-Roles: ${ROLES}"
+  check_body_contains "工单统计返回真实总数" '"total":' \
+    "${RUNTIME}/api/v1/tickets/stats" \
+    -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" -H "X-Forge-Roles: ${ROLES}"
+  check_status "跨租户读取工单返回 404" "${RUNTIME}/api/v1/tickets/${TICKET_ID}" 404 \
+    -H "X-Forge-Tenant: ${OTHER_TENANT}" -H "X-Forge-User: ${DEMO_USER}" -H "X-Forge-Roles: ${ROLES}"
+  check_status "普通用户访问全部队列返回 403" "${RUNTIME}/api/v1/tickets?queue=all" 403 \
+    -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_EMPLOYEE}" -H "X-Forge-Roles: member"
+
+  ASSIGN_JSON="${TMP_DIR}/ticket-assign.json"
+  ASSIGN_CODE="$(curl -s -o "${ASSIGN_JSON}" -w '%{http_code}' -X POST \
+    "${RUNTIME}/api/v1/tickets/${TICKET_ID}:assign" \
+    -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" \
+    -H "X-Forge-Roles: ${ROLES}" -H 'Content-Type: application/json' \
+    -d "{\"assigneeId\":\"${DEMO_AGENT}\"}")"
+  if [ "${ASSIGN_CODE}" = "200" ] && grep -q '"status":"in_progress"' "${ASSIGN_JSON}" \
+      && grep -q "${DEMO_AGENT}" "${ASSIGN_JSON}"; then
+    echo "PASS 管理员指派工单给坐席"
+    PASS=$((PASS + 1))
+  else
+    echo "FAIL 指派工单（HTTP ${ASSIGN_CODE}）"
+    sed -n '1,6p' "${ASSIGN_JSON}"
+    FAIL=$((FAIL + 1))
+  fi
+
+  check_status "坐席添加内部备注" "${RUNTIME}/api/v1/tickets/${TICKET_ID}/comments" 201 \
+    -X POST -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_AGENT}" \
+    -H 'X-Forge-Roles: operator' -H 'Content-Type: application/json' \
+    -d '{"body":"verify.sh 内部备注","visibility":"internal"}'
+
+  check_body_contains "坐席标记解决" '"status":"resolved"' \
+    "${RUNTIME}/api/v1/tickets/${TICKET_ID}:transition" \
+    -X POST -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_AGENT}" \
+    -H 'X-Forge-Roles: operator' -H 'Content-Type: application/json' \
+    -d '{"status":"resolved","note":"verify.sh 已答复"}'
+
+  check_body_contains "坐席关闭工单" '"status":"closed"' \
+    "${RUNTIME}/api/v1/tickets/${TICKET_ID}:transition" \
+    -X POST -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_AGENT}" \
+    -H 'X-Forge-Roles: operator' -H 'Content-Type: application/json' \
+    -d '{"status":"closed","note":"verify.sh 关闭"}'
+
+  REOPEN_JSON="${TMP_DIR}/ticket-reopen.json"
+  REOPEN_CODE="$(curl -s -o "${REOPEN_JSON}" -w '%{http_code}' -X POST \
+    "${RUNTIME}/api/v1/tickets/${TICKET_ID}:transition" \
+    -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_AGENT}" \
+    -H 'X-Forge-Roles: operator' -H 'Content-Type: application/json' \
+    -d '{"status":"in_progress","note":"verify.sh 重开"}')"
+  if [ "${REOPEN_CODE}" = "200" ] && grep -q '"reopenCount":1' "${REOPEN_JSON}"; then
+    echo "PASS 关闭后 7 日内重开且 reopenCount=1"
+    PASS=$((PASS + 1))
+  else
+    echo "FAIL 重开工单（HTTP ${REOPEN_CODE}）"
+    sed -n '1,6p' "${REOPEN_JSON}"
+    FAIL=$((FAIL + 1))
+  fi
+fi
+
+echo
 echo "== P1 写操作审计 =="
 sleep 1
 check_body_contains "审计包含 document.upload" 'document.upload' \
   "${API}/api/v1/audit-logs?action=document.upload"
 check_body_contains "审计包含 ask.message.send" 'ask.message.send' \
   "${API}/api/v1/audit-logs?action=ask.message.send"
+check_body_contains "审计包含 ticket.create" 'ticket.create' \
+  "${API}/api/v1/audit-logs?action=ticket.create"
+check_body_contains "审计包含 ticket.assign" 'ticket.assign' \
+  "${API}/api/v1/audit-logs?action=ticket.assign"
+check_body_contains "审计包含 ticket.comment.create" 'ticket.comment.create' \
+  "${API}/api/v1/audit-logs?action=ticket.comment.create"
+check_body_contains "审计包含 ticket.status.change" 'ticket.status.change' \
+  "${API}/api/v1/audit-logs?action=ticket.status.change"
 
 echo
 echo "== 清理临时数据（尽力而为） =="

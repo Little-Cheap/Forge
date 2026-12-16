@@ -10,18 +10,28 @@ import {
   PlusOutlined,
   SendOutlined,
 } from '@ant-design/icons';
-import { Alert, App, Button, Card, Drawer, Empty, Input, Popconfirm, Popover, Space, Spin, Tag, Tooltip } from 'antd';
+import { Alert, App, Button, Card, Drawer, Empty, Input, Modal, Popconfirm, Popover, Select, Space, Spin, Tag, Tooltip } from 'antd';
 import { useQueryClient } from '@tanstack/react-query';
+import { useNavigate } from 'react-router-dom';
 import { apiStream, describeApiError, type SseEvent } from '@/api/client';
 import {
   useCreateSession,
+  useCreateTicket,
   useDeleteSession,
   useGatewayStatus,
   useSendFeedback,
   useSessionMessages,
   useSessions,
 } from '@/api/queries';
-import type { AskMessageView, CitationView, FeedbackRating, FeedbackReason } from '@/api/types';
+import type {
+  AskMessageView,
+  CitationView,
+  FeedbackRating,
+  FeedbackReason,
+  TicketType,
+  TicketView,
+} from '@/api/types';
+import { ticketTypeLabel } from '@/lib/labels';
 import { PageHeader } from '@/components/PageHeader';
 import { EmptyState, ErrorState } from '@/components/StateBlocks';
 import { formatRelative } from '@/lib/format';
@@ -46,6 +56,8 @@ const CONFIDENCE_LABEL: Record<string, string> = {
   medium: '中置信',
   low: '低置信',
 };
+
+const TICKET_TYPES: TicketType[] = ['consult', 'incident', 'complaint', 'request', 'other'];
 
 interface StreamingAnswer {
   question: string;
@@ -174,17 +186,23 @@ function UserBubble({ content, at }: { content: string; at: string }) {
 
 export function AskPage() {
   const { message: toast } = App.useApp();
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const sessionsQuery = useSessions();
   const gatewayQuery = useGatewayStatus();
   const createSession = useCreateSession();
   const deleteSession = useDeleteSession();
+  const createTicket = useCreateTicket();
 
   const [selectedId, setSelectedId] = useState<string>();
   const [draft, setDraft] = useState('');
   const [pendingQuestion, setPendingQuestion] = useState<string | null>(null);
   const [streaming, setStreaming] = useState<StreamingAnswer | null>(null);
   const [refsOpen, setRefsOpen] = useState(false);
+  const [handoffOpen, setHandoffOpen] = useState(false);
+  const [handoffType, setHandoffType] = useState<TicketType>('consult');
+  const [handoffNote, setHandoffNote] = useState('');
+  const [receipt, setReceipt] = useState<TicketView | null>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
 
   const messagesQuery = useSessionMessages(selectedId);
@@ -322,6 +340,44 @@ export function AskPage() {
     }
   };
 
+  const lastQuestion = useMemo(() => {
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      if (messages[i].role === 'user') {
+        return messages[i].content;
+      }
+    }
+    return '';
+  }, [messages]);
+
+  const handoffReady = Boolean(selectedId) && messages.length > 0 && !busy;
+
+  const openHandoff = () => {
+    if (!handoffReady) {
+      toast.warning('先提一个问题并收到回答，再转人工');
+      return;
+    }
+    setHandoffOpen(true);
+  };
+
+  const submitHandoff = async () => {
+    if (!selectedId) {
+      return;
+    }
+    try {
+      const ticket = await createTicket.mutateAsync({
+        sessionId: selectedId,
+        type: handoffType,
+        description: handoffNote.trim() || undefined,
+      });
+      setReceipt(ticket);
+      setHandoffOpen(false);
+      setHandoffNote('');
+      toast.success(`已创建工单 ${ticket.ticketNo}`);
+    } catch (error) {
+      toast.error(`转人工失败：${describeApiError(error).detail}`);
+    }
+  };
+
   const gateway = gatewayQuery.data;
   const mockMode = gateway?.mock ?? false;
 
@@ -361,6 +417,28 @@ export function AskPage() {
         />
       ) : null}
 
+      {receipt ? (
+        <Alert
+          className="state-alert"
+          type="success"
+          showIcon
+          closable
+          onClose={() => setReceipt(null)}
+          message={`工单已创建：${receipt.ticketNo}`}
+          description={
+            <Space wrap>
+              <span>
+                {ticketTypeLabel(receipt.type)} · {receipt.priority} · 状态{' '}
+                {receipt.assigneeName ? `已指派给 ${receipt.assigneeName}` : '已进入待处理队列'}
+              </span>
+              <Button size="small" type="link" onClick={() => navigate(`/service/tickets/${receipt.id}`)}>
+                查看工单详情
+              </Button>
+            </Space>
+          }
+        />
+      ) : null}
+
       <div className="ask-layout">
         <Card className="surface-card" title="最近会话" styles={{ body: { padding: 8 } }}>
           {sessionsQuery.isLoading ? (
@@ -394,6 +472,7 @@ export function AskPage() {
                     <div className="session-title">{session.title}</div>
                     <div className="session-meta">
                       {formatRelative(session.lastActiveAt)} · {session.messageCount} 条消息
+                      {session.ticketId ? <Tag color="blue" bordered={false}>已转工单</Tag> : null}
                     </div>
                   </div>
                   <Popconfirm
@@ -435,8 +514,13 @@ export function AskPage() {
               <Button size="small" icon={<FileTextOutlined />} onClick={() => setRefsOpen(true)}>
                 引用（{latestCitations.length}）
               </Button>
-              <Tooltip title="附件上传将在 P2 接入">
-                <Button size="small" icon={<CustomerServiceOutlined />} disabled>
+              <Tooltip title={handoffReady ? '把当前会话与引用转成工单' : '至少完成一轮问答后可转人工'}>
+                <Button
+                  size="small"
+                  icon={<CustomerServiceOutlined />}
+                  disabled={!handoffReady}
+                  onClick={openHandoff}
+                >
                   转人工
                 </Button>
               </Tooltip>
@@ -621,6 +705,47 @@ export function AskPage() {
           </div>
         )}
       </Drawer>
+
+      <Modal
+        title="转人工 · 创建工单"
+        open={handoffOpen}
+        onCancel={() => setHandoffOpen(false)}
+        onOk={() => void submitHandoff()}
+        okText="提交工单"
+        cancelText="取消"
+        confirmLoading={createTicket.isPending}
+        okButtonProps={{ disabled: !selectedId }}
+      >
+        <Space direction="vertical" size={12} style={{ width: '100%' }}>
+          <div className="mini-empty">
+            <div className="mini-empty-title">将自动带入当前会话</div>
+            <div className="mini-empty-desc">
+              最近问题：{lastQuestion || '—'}；引用 {latestCitations.length} 条。工单创建后坐席可在详情页看到会话快照。
+            </div>
+          </div>
+          <div>
+            <div className="mini-empty-title">工单类型</div>
+            <Select
+              style={{ width: '100%', marginTop: 6 }}
+              value={handoffType}
+              onChange={setHandoffType}
+              options={TICKET_TYPES.map((value) => ({ value, label: ticketTypeLabel(value) }))}
+            />
+          </div>
+          <div>
+            <div className="mini-empty-title">一句话补充（可选）</div>
+            <Input.TextArea
+              style={{ marginTop: 6 }}
+              value={handoffNote}
+              onChange={(event) => setHandoffNote(event.target.value)}
+              autoSize={{ minRows: 3, maxRows: 6 }}
+              maxLength={1000}
+              showCount
+              placeholder="例如：客户要求今天内回复，涉及退款审批"
+            />
+          </div>
+        </Space>
+      </Modal>
     </div>
   );
 }

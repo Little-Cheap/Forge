@@ -1,16 +1,17 @@
 # Forge 平台
 
-多租户 Agent 平台。P0（M0 基础设施）+ P1（知识问答闭环）已落地：四个服务可编译启动，
+多租户 Agent 平台。P0（M0 基础设施）+ P1（知识问答闭环 + 工单闭环）已落地：四个服务可编译启动，
 本地依赖一条命令拉起，P0 表模型与 RLS、写操作审计、健康检查与配置管理可用；
 P1 支持 txt/md 知识库摄取与 pgvector 检索、Mock/OpenAI 兼容模型网关、带引用的 SSE 流式问答、
-会话消息持久化与答案反馈。
+会话消息持久化与答案反馈，以及问答转人工、工单工作台、指派、状态流转、评论与 SLA。
 
-本轮**包含** `forge-console` React 控制台：问答页已接真实流式接口（引用、置信度、反馈），
-知识库页已接真实上传、列表、状态、重建索引与删除；身份、租户、功能开关、审计与渠道健康继续走真实接口。
-仍**不包含**：工单、质量看板、应用构建/部署执行（返回 501）、完整 Agent 工具调用循环与渠道协议实现，
-这些页面用明确空状态占位，不伪造数据。
+本轮**包含** `forge-console` React 控制台：问答页已接真实流式接口（引用、置信度、反馈、转人工），
+知识库页已接真实上传、列表、状态、重建索引与删除，工单工作台与详情页已接真实筛选、游标分页、
+指派、状态流转、公开评论/内部备注与 SLA；身份、租户、功能开关、审计与渠道健康继续走真实接口。
+仍**不包含**：工单 AI 摘要/建议回复、审批中心、质量看板、应用构建/部署执行（返回 501）、
+完整 Agent 工具调用循环与飞书渠道协议实现，相关位置用明确空状态占位，不伪造数据。
 
-## 0. P1 知识问答闭环（本次实现）
+## 0. P1 知识问答与工单闭环（本次实现）
 
 | 能力 | 实现 |
 | --- | --- |
@@ -20,8 +21,13 @@ P1 支持 txt/md 知识库摄取与 pgvector 检索、Mock/OpenAI 兼容模型�
 | 检索 | `POST /api/v1/knowledge-bases/{id}:query`；SQL 阶段按租户、知识库可见范围、文档状态过滤；返回相似度与片段 |
 | 模型网关 | OpenAI 兼容 Provider + 本地 Mock Provider；按别名路由；`OPENAI_API_KEY` 为空时自动 Mock；响应头与状态接口标注 provider/mock |
 | 问答 | 检索 → 组装上下文 → 模型流式生成 → 答案 + 引用持久化；无命中时明确兜底不调用模型编造 |
-| 接口 | 会话 CRUD、消息列表、SSE/JSON 问答、消息反馈；统一 RFC 9457 错误模型；写操作经 forge-api 内部接口落审计 |
-| 控制台 | 问答页流式输出、引用抽屉、置信度、正负反馈；知识库页上传、状态、分块预览、重建索引、删除 |
+| 转人工 | 问答页「转人工」创建真实工单；服务端按 `sessionId` 抓取最近问答与引用快照，会话 `mode=human` 并回写 `ticket_id` |
+| 工单 | `rt.ticket` / `rt.ticket_comment` / `rt.ticket_event` 三表；类型、优先级、状态、来源、处理人、标签、SLA 时限、重开次数；RLS 强制租户隔离 |
+| 工单接口 | 创建、列表（队列 + 状态/优先级/类型/来源/处理人筛选 + 游标分页）、详情、统计、指派、状态流转、评论、可指派成员 |
+| SLA | 首次响应 P0 30 分 / P1 2 时 / P2 8 时 / P3 24 时；解决 P0 4 时 / P1 8 时 / P2 24 时 / P3 72 时；读取时计算剩余/超时，不落库 |
+| 权限 | 普通用户只看/评论自己的工单，可确认解决或重开；坐席（`operator`/`service_agent`）可看全部、领取给自己、流转、内部备注；管理员（`tenant_admin`/`tenant_owner`）可跨人指派与退回队列 |
+| 审计 | `ticket.create`、`ticket.assign`、`ticket.status.change`、`ticket.comment.create` 写审计；只记录 ID、状态、可见范围与长度，不记录评论正文 |
+| 控制台 | 问答页流式输出、引用抽屉、置信度、反馈、转人工回执；知识库页上传/状态/分块/重建/删除；工单工作台真实筛选分页与领取，详情页指派/流转/评论/事件时间线/空态与权限说明 |
 
 关键接口：
 
@@ -45,6 +51,15 @@ GET    /api/v1/sessions/{id}/messages
 POST   /api/v1/sessions/{id}/messages          (Accept: text/event-stream 或 application/json)
 POST   /api/v1/messages/{id}/feedback
 GET    /api/v1/ask/gateway-status              (控制台 Mock/真实模型标注)
+POST   /api/v1/tickets                         (支持 sessionId 转人工)
+GET    /api/v1/tickets?queue=&status=&priority=&type=&source=&pageSize=&pageToken=&sort=
+GET    /api/v1/tickets/stats
+GET    /api/v1/tickets/assignees               (坐席/管理员)
+GET    /api/v1/tickets/{id}
+POST   /api/v1/tickets/{id}:assign
+POST   /api/v1/tickets/{id}:transition
+POST   /api/v1/tickets/{id}/comments
+GET    /internal/v1/members                    (forge-api 内部成员目录)
 ```
 
 SSE 事件顺序：`run.started` → `retrieval.completed` → `text.delta`（多次）→ `text.done`（答案落库后）
@@ -135,6 +150,7 @@ cd forge-console && npm install && npm run dev
 | `/api/v1/sessions/**`、`/api/v1/messages/**` | `http://localhost:8082` | forge-runtime 会话与问答 |
 | `/api/v1/knowledge-bases/**`、`/api/v1/documents/**` | `http://localhost:8082` | forge-runtime 知识库 |
 | `/api/v1/ask/**` | `http://localhost:8082` | 网关状态标注 |
+| `/api/v1/tickets/**` | `http://localhost:8082` | forge-runtime 工单 |
 | 其他 `/api/**`、`/actuator/**` | `http://localhost:8081` | forge-api |
 | `/channels/**` | `http://localhost:8084` | forge-channel-gateway |
 
@@ -147,8 +163,8 @@ cd forge-console && npm install && npm run dev
 覆盖，示例见 `forge-console/.env.example`。
 
 已接真实接口：`GET /api/v1/me`、`GET/PATCH /api/v1/tenants/{id}`、`GET/PUT/DELETE /api/v1/feature-flags`、
-`GET /api/v1/audit-logs`、`GET /channels/health`，以及 P1 全部知识库/文档/会话/问答/反馈接口。
-工单与质量看板仍显示明确空状态，不展示伪造的成功数据。
+`GET /api/v1/audit-logs`、`GET /channels/health`，P1 全部知识库/文档/会话/问答/反馈接口，
+以及工单创建/列表/统计/详情/指派/流转/评论接口。质量看板仍显示明确空状态，不展示伪造的成功数据。
 
 前端质量检查：
 
@@ -204,8 +220,11 @@ curl -s localhost:8083/v1/embeddings \
   -d '{"model":"forge-embedding","input":["年假怎么算"]}'
 
 # P1：创建知识库 → 上传文档 → 检索 → 问答（写操作需要管理员角色）
-H_TENANT='X-Forge-Tenant: 018f0000-0000-7000-8000-000000000001'
-H_USER='X-Forge-User: 018f0000-0000-7000-8000-000000000101'
+TENANT_ID='018f0000-0000-7000-8000-000000000001'
+USER_ID='018f0000-0000-7000-8000-000000000101'
+AGENT_ID='018f0000-0000-7000-8000-000000000102'
+H_TENANT="X-Forge-Tenant: ${TENANT_ID}"
+H_USER="X-Forge-User: ${USER_ID}"
 H_ROLES='X-Forge-Roles: tenant_admin,agent_developer'
 KB_ID=$(curl -s -X POST localhost:8082/api/v1/knowledge-bases \
   -H "$H_TENANT" -H "$H_USER" -H "$H_ROLES" -H 'Content-Type: application/json' \
@@ -233,6 +252,27 @@ curl -s -X POST "localhost:8082/api/v1/sessions/${SESSION_ID}/messages" \
 curl -N -X POST "localhost:8082/api/v1/sessions/${SESSION_ID}/messages" \
   -H "$H_TENANT" -H "$H_USER" -H 'Content-Type: application/json' \
   -H 'Accept: text/event-stream' -d '{"content":"年假没休完怎么办？"}'
+
+# 转人工：用上面的 SESSION_ID 创建工单（服务端自动带入会话与引用）
+TICKET_ID=$(curl -s -X POST localhost:8082/api/v1/tickets \
+  -H "$H_TENANT" -H "$H_USER" -H "$H_ROLES" -H 'Content-Type: application/json' \
+  -d "{\"sessionId\":\"${SESSION_ID}\",\"type\":\"consult\",\"description\":\"需要人工跟进\"}" \
+  | grep -o '"id":"[^"]*"' | head -1 | cut -d'"' -f4)
+
+# 工单工作台 / 详情（坐席或管理员）
+curl -s "localhost:8082/api/v1/tickets?queue=all&pageSize=20" -H "$H_TENANT" -H "$H_USER" -H "$H_ROLES"
+curl -s "localhost:8082/api/v1/tickets/${TICKET_ID}" -H "$H_TENANT" -H "$H_USER" -H "$H_ROLES"
+
+# 指派给演示坐席（管理员可跨人指派；坐席只能指派给自己）
+curl -s -X POST "localhost:8082/api/v1/tickets/${TICKET_ID}:assign" \
+  -H "$H_TENANT" -H "$H_USER" -H "$H_ROLES" -H 'Content-Type: application/json' \
+  -d "{\"assigneeId\":\"${AGENT_ID}\"}"
+curl -s -X POST "localhost:8082/api/v1/tickets/${TICKET_ID}:transition" \
+  -H "$H_TENANT" -H "$H_USER" -H "$H_ROLES" -H 'Content-Type: application/json' \
+  -d '{"status":"resolved","note":"已答复"}'
+curl -s -X POST "localhost:8082/api/v1/tickets/${TICKET_ID}/comments" \
+  -H "$H_TENANT" -H "$H_USER" -H "$H_ROLES" -H 'Content-Type: application/json' \
+  -d '{"body":"已电话确认","visibility":"internal"}'
 
 # 前端控制台（另开终端，阻塞进程）
 make console
@@ -283,7 +323,8 @@ make console
 | `FORGE_KNOWLEDGE_CHUNK_SIZE` / `_OVERLAP` | `600` / `80` | 分块大小与重叠字符数 |
 | `FORGE_KNOWLEDGE_MIN_SCORE` | `0.12` | 检索最低余弦相似度，低于该值的片段不进入上下文 |
 | `FORGE_AUDIT_CLIENT_ENABLED` | `true` | 运行时是否通过内部接口写审计 |
-| `FORGE_API_URL` | `http://localhost:8081` | 运行时调用审计接口的地址 |
+| `FORGE_API_URL` | `http://localhost:8081` | 运行时调用审计与成员目录内部接口的地址 |
+| `FORGE_MEMBER_DIRECTORY_TIMEOUT_MS` | `2000` | 成员目录读取超时；失败只影响显示名与选人列表 |
 | `FORGE_TRACING_ENABLED` | `false` | OTel 链路（M0 默认关闭） |
 
 本地数据库角色与密码见 `deploy/compose/postgres/init/01-init-schemas.sql`，仅用于本地；
@@ -307,8 +348,9 @@ make console
 - 审计日志只允许追加：迁移中撤销了应用角色对 `audit.audit_log` 的 UPDATE/DELETE。
 - 分区表已创建 2026-12 至 2027-02 的月分区；自动分区维护任务尚未实现（见第 10 节）。
 
-当前迁移统计：6 个 schema、8 个 Flyway 迁移文件（P1 新增 `rt.session_message` 与 kb 文档列/索引）、
-58 条 RLS 策略。
+当前迁移统计：6 个 schema、9 个 Flyway 迁移文件 + 2 个本地种子（P1 新增 `rt.session_message`、
+kb 文档列/索引，以及工单 `rt.ticket` / `rt.ticket_comment` / `rt.ticket_event` 与
+`rt.session.ticket_id/mode`）、61 条 RLS 策略。
 
 ## 8. 审计设计
 
@@ -322,25 +364,32 @@ make console
   批量写入；审计 schema 归 forge-api 所有。
 - P1 运行时已接入该内部接口（`AuditClient`，异步、失败只告警不回滚业务）。写操作审计动作：
   `knowledge.base.create/delete`、`document.upload/reindex/delete`、`ask.session.create/delete`、
-  `ask.message.send`、`ask.feedback.submit`；审计内容只含资源 ID、分块数、置信度、耗时等摘要，
-  不记录问题、答案与文档正文。
+  `ask.message.send`、`ask.feedback.submit`、`ticket.create`、`ticket.assign`、
+  `ticket.status.change`、`ticket.comment.create`；审计内容只含资源 ID、分块数、置信度、耗时、
+  工单状态与评论可见范围/长度等摘要，不记录问题、答案、评论正文与文档正文。
 - 审计失败不会回滚业务，但会记录 ERROR 日志与 `forge_audit_write_failures_total` 指标；
   Outbox 重试在 M1 实现。
 
 ## 9. 验证结果（本地实测）
 
-- `mvn test`：14 个用例通过（ArchUnit 3、审计哈希链 2、Mock Embedding 3、分块 4、提示词/置信度 2）。
+- `mvn test`：24 个用例通过（ArchUnit 3、审计哈希链 2、Mock Embedding 3、分块 4、提示词/置信度 2、
+  工单 SLA 4、工单状态机/权限 6）。
 - `forge-console`：`npm run lint` 0 error、`npm test` 11 个用例通过、`npm run build` 通过。
-- 数据库：PostgreSQL 17 + pgvector，`rt.flyway_schema_history` 中 V1–V4 全部 `success=t`；
-  `rt.session_message`、`kb.document`、`kb.document_chunk`、`rt.session`、`kb.knowledge_base`
-  均为 `rowsecurity=t`、`forcerowsecurity=t`。
-- `tools/verify.sh`：24/24 通过，覆盖四个服务健康、租户 404、配置写入审计、Mock/真实 Provider 状态、
-  Embeddings、非流式/SSE 模型调用、知识库创建、文档上传解析、检索命中、跨租户 404、
-  会话、非流式问答（答案+引用）、SSE 问答、反馈落库、消息持久化、`document.upload` 与
-  `ask.message.send` 审计可查。
-- RLS 直连验证（以 `forge_runtime` 角色）：未设置 `forge.tenant_id` 时 `kb.document` 返回 0 行；
-  设置 demo 租户可见数据；设置其他租户返回 0 行。
-- 审计内容实测只含资源 ID、分块数、置信度、耗时与反馈标签，不含问题/答案/文档正文。
+- 数据库：P1 迁移 `rt.flyway_schema_history` 中 V1–V5 全部 `success=t`；
+  `rt.session_message`、`rt.ticket`、`rt.ticket_comment`、`rt.ticket_event`、`kb.document`、
+  `kb.document_chunk`、`rt.session`、`kb.knowledge_base` 均为 `rowsecurity=t`、`forcerowsecurity=t`。
+- 工单迁移与 RLS 专项验证：在本机 PostgreSQL 17 上执行 V5 与最小 `rt.session` 基线，11/11 通过
+  （三张工单表启用 FORCE RLS；租户 A 可见；租户 B 与无租户上下文返回 0 行；跨租户插入被拒绝）。
+- 工单接口端到端验证：本机 PostgreSQL 17 上以 `float8[]` 临时替代 pgvector 启动 api/runtime，跑通
+  会话转人工（自动带入问题与 1 条引用、`mode=human`、回写 `ticket_id`）→ 成员可见/`queue=all` 403 →
+  管理员指派 → 坐席内部备注（成员详情不可见）→ 待确认 → 成员确认解决/关闭/重开（`reopenCount=1`）→
+  游标分页两页无重复 → 跨租户 404 → 四个工单审计动作可查。原始 V5 迁移本身另在真实 PG 上校验通过。
+- `tools/verify.sh` 已扩展工单闭环用例：转人工创建、列表/统计、跨租户 404、普通用户越权 403、
+  管理员指派、坐席内部备注、解决/关闭/重开与 `reopenCount`、四个工单审计动作。
+  注意：本开发环境没有 Docker，未执行完整 `make verify`；脚本需在具备 Docker 的机器上跑一遍。
+- RLS 直连验证（以 `forge_runtime` 角色）：未设置 `forge.tenant_id` 时 `kb.document` / `rt.ticket`
+  返回 0 行；设置 demo 租户可见数据；设置其他租户返回 0 行。
+- 审计内容实测只含资源 ID、分块数、置信度、耗时、工单状态与评论长度，不含问题/答案/评论/文档正文。
 - OpenAI 兼容 Provider：用本地假上游（SSE chat + 1024 维 embeddings）验证了别名路由、
   `/v1/gateway/status` 标注（`provider=openai-compatible, mock=false`）、非流式与流式对话；
   尚未使用真实 OpenAI/企业网关密钥联调。
@@ -375,7 +424,16 @@ mvn -pl forge-api -am -DexcludedGroups= -Dgroups=integration test
 | 真实模型 | OpenAI 兼容 Provider 已用本地假上游验证路由/流式/embeddings；尚未用真实 OpenAI 或企业网关密钥联调；Mock 全链路已跑通 | 用企业网关密钥联调并压测 |
 | 摄取失败 | `kb.ingestion_job` 记录 queued/running/succeeded/failed；同步失败不自动重试 | P2 队列化 + 退避重试 |
 | 审计 | 运行时已调用内部审计接口；失败写请求未统一记录 | M1 Outbox + 失败审计 |
-| 转人工 | 控制台按钮置灰，工单接口未实现 | 工单模块上线后接入 |
+| 工单归属 | 08 文档尚未定义工单表；本轮落在 `rt` schema（与会话同域，便于携带上下文），未新建服务 | 与架构师确认后回写 08 文档，必要时迁到独立 `ticket` schema/服务 |
+| 工单审批 | `pending_approval` 状态已预留，但审批单、快照与审批人校验未实现，接口不允许进入该状态 | P1.5 按 3.5/7.3 接入审批中心 |
+| AI 摘要/建议回复 | 详情页保留面板但明确「未接入」，不生成模拟摘要 | 接入模型与检索后补齐 |
+| 工单状态机 | P1 简化：`pending` → `in_progress` → `resolved`/`pending_confirm` → `closed`；重开 7 日限制已实现；SLA 暂停/恢复、48h 自动确认未实现 | 与状态机文档对齐并补定时任务 |
+| SLA | 首次响应/解决时限按优先级固定；不做工作日历、暂停与升级 | 租户级 SLA 配置 + 定时升级 |
+| 工单去重 | 未实现 24h 相似工单提示与追加 | P1.5 加相似度召回与合并 |
+| 自动分派 | 创建后进入待处理队列，不做规则分派 | 触发器/分派规则接入后实现 |
+| 手工建单 | 后端支持坐席/管理员无会话建单，控制台暂未开放入口 | 工作台增加手工建单弹窗 |
+| 成员目录 | 运行时经 `GET /internal/v1/members` 读取 `cp.user`，该内部接口未写入 08 文档 | 与架构师确认后补文档 |
+| 飞书渠道 | 仅 501 骨架；渠道转工单、回执卡与进展通知未实现 | M6 飞书自建应用接入后复用本工单接口 |
 | 对象存储 | Compose 已拉起 MinIO，服务尚未读写 | M3 产物与知识库接入 |
 | 分区维护 | 仅手工创建 3 个月分区 | 增加定时任务或 pg_partman |
 | 审计投递 | forge-api 同步 JDBC 写入；运行时经内部批量接口异步写入，失败只告警 | M1 Outbox + 重试与校验任务 |
@@ -393,4 +451,7 @@ mvn -pl forge-api -am -DexcludedGroups= -Dgroups=integration test
 4. 补齐知识 ACL：用户组/部门/文档级 ACL，继续在 SQL 阶段过滤，不把过滤放到前端。
 5. 网关计量：写 `gw.usage_record`、按租户配额与限流，控制台增加模型用量看板。
 6. IAM/OIDC：移除 dev 请求头，租户与角色由 JWT 注入；把 `X-Forge-Roles` 校验替换为权限点。
-7. 控制台继续接入工单与质量看板；引用支持跳转原文页；SSE 支持断线续传。
+7. 飞书渠道：复用本工单接口实现群聊/单聊「提工单」、工单回执卡与状态进展通知；渠道身份映射后
+   `source=feishu_dm/feishu_group`，工单上下文记录群名与消息链接。
+8. 工单 P1.5：审批单与内容快照、AI 摘要/建议回复、24h 去重、自动分派与 SLA 暂停/升级。
+9. 控制台质量看板与工单指标口径；引用支持跳转原文页；SSE 支持断线续传。
