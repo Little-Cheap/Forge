@@ -6,6 +6,9 @@ import { AgentsPage } from '@/pages/agents/AgentsPage';
 import { RunDetailPage } from '@/pages/agents/RunDetailPage';
 import { RunsPage } from '@/pages/agents/RunsPage';
 import { TeamsPage } from '@/pages/teams/TeamsPage';
+import { ApprovalsPage } from '@/pages/mcp/ApprovalsPage';
+import { McpServersPage } from '@/pages/mcp/McpServersPage';
+import { ToolInvocationsPage } from '@/pages/mcp/ToolInvocationsPage';
 import { AskPage } from '@/pages/ask/AskPage';
 import { KnowledgePage } from '@/pages/knowledge/KnowledgePage';
 import { QualityPage } from '@/pages/analytics/QualityPage';
@@ -30,6 +33,9 @@ const router = createBrowserRouter([
       { path: 'teams', element: <TeamsPage /> },
       { path: 'runs', element: <RunsPage /> },
       { path: 'runs/:id', element: <RunDetailPage /> },
+      { path: 'mcp/servers', element: <McpServersPage /> },
+      { path: 'mcp/approvals', element: <ApprovalsPage /> },
+      { path: 'mcp/invocations', element: <ToolInvocationsPage /> },
       { path: 'ask', element: <AskPage /> },
       { path: 'service/tickets', element: <TicketsPage /> },
       { path: 'service/tickets/:id', element: <TicketDetailPage /> },

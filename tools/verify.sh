@@ -4,7 +4,14 @@ set -uo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TMP_DIR="$(mktemp -d)"
-trap 'rm -rf "${TMP_DIR}"' EXIT
+MOCK_PID=""
+cleanup() {
+  rm -rf "${TMP_DIR}"
+  if [ -n "${MOCK_PID}" ]; then
+    kill "${MOCK_PID}" 2>/dev/null || true
+  fi
+}
+trap cleanup EXIT
 
 PASS=0
 FAIL=0
@@ -48,6 +55,52 @@ check_body_contains() {
 json_id() {
   grep -o '"id":"[^"]*"' "$1" | head -1 | cut -d'"' -f4
 }
+
+json_value() {
+  python3 -c '
+import json, sys
+try:
+    value = json.load(open(sys.argv[1]))
+except Exception:
+    print("")
+    raise SystemExit
+for part in sys.argv[2].split("."):
+    if part.isdigit():
+        value = value[int(part)]
+    elif isinstance(value, dict):
+        value = value.get(part)
+    else:
+        value = None
+        break
+print("" if value is None else value)
+' "$1" "$2"
+}
+
+json_tool_id() {
+  python3 -c '
+import json, sys
+try:
+    tools = json.load(open(sys.argv[1]))
+except Exception:
+    print("")
+    raise SystemExit
+for tool in tools:
+    if tool.get("name") == sys.argv[2]:
+        print(tool.get("id", ""))
+        break
+' "$1" "$2"
+}
+
+if ! curl -s -o /dev/null "http://127.0.0.1:19090/health"; then
+  python3 "${ROOT_DIR}/tools/mock-mcp-server/server.py" > "${TMP_DIR}/mock-mcp.log" 2>&1 &
+  MOCK_PID=$!
+  for _attempt in $(seq 1 20); do
+    if curl -s -o /dev/null "http://127.0.0.1:19090/health"; then
+      break
+    fi
+    sleep 0.5
+  done
+fi
 
 echo "== 健康检查 =="
 check_status "forge-api health" "${API}/actuator/health" 200
@@ -801,6 +854,371 @@ else
 fi
 
 echo
+echo "== P5 MCP 工具注册与调用治理 =="
+MCP_KEY="mockmcp${STAMP}"
+MCP_SERVER_JSON="${TMP_DIR}/mcp-server.json"
+MCP_CREATE_CODE="$(curl -s -o "${MCP_SERVER_JSON}" -w '%{http_code}' -X POST "${API}/api/v1/mcp-servers" \
+  -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" \
+  -H "X-Forge-Roles: ${ROLES}" -H 'Content-Type: application/json' \
+  -d "{\"key\":\"${MCP_KEY}\",\"name\":\"Mock MCP-${STAMP}\",\"transport\":\"streamable_http\",\"endpoint\":\"http://127.0.0.1:19090/mcp\",\"authType\":\"bearer\",\"secret\":\"mock-token\",\"allowedHosts\":[\"127.0.0.1\"],\"limits\":{\"timeoutSeconds\":10,\"maxResultBytes\":262144,\"maxRetries\":2}}")"
+MCP_SERVER_ID="$(json_id "${MCP_SERVER_JSON}")"
+if [ "${MCP_CREATE_CODE}" = "201" ] && [ -n "${MCP_SERVER_ID}" ] \
+    && grep -q '"secretMasked":"\*\*\*\*oken"' "${MCP_SERVER_JSON}" \
+    && ! grep -q 'mock-token' "${MCP_SERVER_JSON}"; then
+  echo "PASS 注册 MCP 服务且凭据只返回掩码（${MCP_SERVER_ID}）"
+  PASS=$((PASS + 1))
+else
+  echo "FAIL 注册 MCP 服务或凭据泄露（HTTP ${MCP_CREATE_CODE}）"
+  sed -n '1,10p' "${MCP_SERVER_JSON}"
+  FAIL=$((FAIL + 1))
+fi
+
+if [ -n "${MCP_SERVER_ID}" ]; then
+  check_status "MCP 服务健康检查" "${API}/api/v1/mcp-servers/${MCP_SERVER_ID}:test" 200 \
+    -X POST -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" -H "X-Forge-Roles: ${ROLES}"
+  check_body_contains "健康检查返回 healthy 与延迟" '"status":"healthy"' \
+    "${API}/api/v1/mcp-servers/${MCP_SERVER_ID}" \
+    -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" -H "X-Forge-Roles: ${ROLES}"
+
+  MCP_DISCOVER_JSON="${TMP_DIR}/mcp-discover.json"
+  MCP_DISCOVER_CODE="$(curl -s -o "${MCP_DISCOVER_JSON}" -w '%{http_code}' -X POST \
+    "${API}/api/v1/mcp-servers/${MCP_SERVER_ID}:discover" \
+    -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" -H "X-Forge-Roles: ${ROLES}")"
+  if [ "${MCP_DISCOVER_CODE}" = "200" ] && grep -q '"toolCount":4' "${MCP_DISCOVER_JSON}"; then
+    echo "PASS 拉取 tools/list 并缓存 4 个工具"
+    PASS=$((PASS + 1))
+  else
+    echo "FAIL 拉取 tools/list（HTTP ${MCP_DISCOVER_CODE}）"
+    sed -n '1,10p' "${MCP_DISCOVER_JSON}"
+    FAIL=$((FAIL + 1))
+  fi
+
+  MCP_TOOLS_JSON="${TMP_DIR}/mcp-tools.json"
+  curl -s -o "${MCP_TOOLS_JSON}" "${API}/api/v1/mcp-tools?serverId=${MCP_SERVER_ID}" \
+    -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" -H "X-Forge-Roles: ${ROLES}"
+  if grep -q '"fullName":"mcp.'"${MCP_KEY}"'.echo"' "${MCP_TOOLS_JSON}" \
+      && grep -q '"inputSchema":{' "${MCP_TOOLS_JSON}"; then
+    echo "PASS 工具目录返回命名空间与 inputSchema"
+    PASS=$((PASS + 1))
+  else
+    echo "FAIL 工具目录缺少命名空间/schema"
+    sed -n '1,10p' "${MCP_TOOLS_JSON}"
+    FAIL=$((FAIL + 1))
+  fi
+
+  check_body_contains "MCP 服务发布成功" '"status":"published"' \
+    "${API}/api/v1/mcp-servers/${MCP_SERVER_ID}:publish" -X POST \
+    -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" -H "X-Forge-Roles: ${ROLES}"
+
+  check_status "未声明的出网 host 被拒绝" "${API}/api/v1/mcp-servers" 403 \
+    -X POST -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" \
+    -H "X-Forge-Roles: ${ROLES}" -H 'Content-Type: application/json' \
+    -d "{\"key\":\"egress${STAMP}\",\"name\":\"越权出网\",\"transport\":\"streamable_http\",\"endpoint\":\"http://127.0.0.1:19090/mcp\",\"authType\":\"none\",\"allowedHosts\":[\"example.com\"]}"
+
+  check_status "跨租户读取 MCP 服务返回 404" "${API}/api/v1/mcp-servers/${MCP_SERVER_ID}" 404 \
+    -H "X-Forge-Tenant: ${OTHER_TENANT}" -H "X-Forge-User: ${DEMO_USER}" -H "X-Forge-Roles: ${ROLES}"
+
+  MCP_AGENT_JSON="${TMP_DIR}/mcp-agent.json"
+  MCP_AGENT_CODE="$(curl -s -o "${MCP_AGENT_JSON}" -w '%{http_code}' -X POST "${API}/api/v1/agents" \
+    -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" \
+    -H "X-Forge-Roles: ${ROLES}" -H 'Content-Type: application/json' \
+    -d "{\"key\":\"verify-mcp-${STAMP}\",\"name\":\"验证MCP Agent-${STAMP}\",\"templateKey\":\"task_coordinator\",\"modelAlias\":\"forge-standard\",\"visibility\":\"tenant\",\"tools\":[{\"ref\":\"mcp:${MCP_KEY}.echo\",\"policy\":\"allow\"},{\"ref\":\"mcp:${MCP_KEY}.create_ticket\",\"policy\":\"allow\"},{\"ref\":\"mcp:${MCP_KEY}.delete_customer\",\"policy\":\"allow\"},{\"ref\":\"mcp:${MCP_KEY}.fail_once\",\"policy\":\"allow\"}]}")"
+  MCP_AGENT_ID="$(json_id "${MCP_AGENT_JSON}")"
+  if [ "${MCP_AGENT_CODE}" = "201" ] && [ -n "${MCP_AGENT_ID}" ]; then
+    echo "PASS 创建声明 MCP 工具的 Agent（${MCP_AGENT_ID}）"
+    PASS=$((PASS + 1))
+  else
+    echo "FAIL 创建 MCP Agent（HTTP ${MCP_AGENT_CODE}）"
+    sed -n '1,10p' "${MCP_AGENT_JSON}"
+    FAIL=$((FAIL + 1))
+  fi
+
+  if [ -n "${MCP_AGENT_ID}" ]; then
+    MCP_ECHO_RUN_JSON="${TMP_DIR}/mcp-echo-run.json"
+    MCP_ECHO_RUN_CODE="$(curl -s -o "${MCP_ECHO_RUN_JSON}" -w '%{http_code}' -X POST "${RUNTIME}/api/v1/runs" \
+      -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" \
+      -H "X-Forge-Roles: ${ROLES}" -H 'Content-Type: application/json' \
+      -d "{\"agentId\":\"${MCP_AGENT_ID}\",\"goal\":\"调用真实 MCP echo 工具\",\"toolCalls\":[{\"toolRef\":\"mcp.${MCP_KEY}.echo\",\"arguments\":{\"message\":\"联系 13800138000 或 test@example.com\"}}]}")"
+    MCP_ECHO_RUN_ID="$(json_id "${MCP_ECHO_RUN_JSON}")"
+    MCP_ECHO_STATUS="unknown"
+    if [ "${MCP_ECHO_RUN_CODE}" = "202" ] && [ -n "${MCP_ECHO_RUN_ID}" ]; then
+      for _attempt in $(seq 1 30); do
+        curl -s -o "${TMP_DIR}/mcp-echo-detail.json" "${RUNTIME}/api/v1/runs/${MCP_ECHO_RUN_ID}" \
+          -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" -H "X-Forge-Roles: ${ROLES}" || true
+        MCP_ECHO_STATUS="$(json_value "${TMP_DIR}/mcp-echo-detail.json" run.status)"
+        if [ "${MCP_ECHO_STATUS}" = "succeeded" ] || [ "${MCP_ECHO_STATUS}" = "failed" ]; then
+          break
+        fi
+        sleep 1
+      done
+    fi
+    if [ "${MCP_ECHO_STATUS}" = "succeeded" ] \
+        && grep -q '"type":"tool"' "${TMP_DIR}/mcp-echo-detail.json"; then
+      echo "PASS Agent 运行时真实调用 MCP echo 并完成 Run"
+      PASS=$((PASS + 1))
+    else
+      echo "FAIL MCP echo 运行（HTTP ${MCP_ECHO_RUN_CODE}, status=${MCP_ECHO_STATUS}）"
+      sed -n '1,16p' "${TMP_DIR}/mcp-echo-detail.json"
+      FAIL=$((FAIL + 1))
+    fi
+
+    for _attempt in $(seq 1 10); do
+      curl -s -o "${TMP_DIR}/mcp-logs.json" \
+        "${RUNTIME}/api/v1/tool-invocations?toolRef=mcp.${MCP_KEY}.echo&pageSize=20" \
+        -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" -H "X-Forge-Roles: ${ROLES}" || true
+      if grep -q '"status":"succeeded"' "${TMP_DIR}/mcp-logs.json"; then
+        break
+      fi
+      sleep 1
+    done
+    if grep -q '"status":"succeeded"' "${TMP_DIR}/mcp-logs.json" \
+        && grep -q '138\*\*\*\*8000' "${TMP_DIR}/mcp-logs.json" \
+        && grep -q '\*\*\*@example.com' "${TMP_DIR}/mcp-logs.json"; then
+      echo "PASS 调用日志落库且手机号/邮箱已脱敏"
+      PASS=$((PASS + 1))
+    else
+      echo "FAIL 调用日志或脱敏检查"
+      sed -n '1,12p' "${TMP_DIR}/mcp-logs.json"
+      FAIL=$((FAIL + 1))
+    fi
+
+    MCP_TICKET_TOOL_ID="$(json_tool_id "${MCP_TOOLS_JSON}" create_ticket)"
+    if [ -n "${MCP_TICKET_TOOL_ID}" ]; then
+      check_body_contains "将 create_ticket 调整为高风险" '"riskLevel":"high"' \
+        "${API}/api/v1/mcp-tools/${MCP_TICKET_TOOL_ID}" -X PATCH \
+        -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" \
+        -H "X-Forge-Roles: ${ROLES}" -H 'Content-Type: application/json' \
+        -d '{"riskLevel":"high","defaultPolicy":"approval"}'
+    fi
+
+    MCP_APPROVAL_RUN_JSON="${TMP_DIR}/mcp-approval-run.json"
+    MCP_APPROVAL_RUN_ID=""
+    MCP_APPROVAL_RUN_CODE="$(curl -s -o "${MCP_APPROVAL_RUN_JSON}" -w '%{http_code}' -X POST "${RUNTIME}/api/v1/runs" \
+      -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" \
+      -H "X-Forge-Roles: ${ROLES}" -H 'Content-Type: application/json' \
+      -d "{\"agentId\":\"${MCP_AGENT_ID}\",\"goal\":\"创建工单需要四眼审批\",\"toolCalls\":[{\"toolRef\":\"mcp.${MCP_KEY}.create_ticket\",\"arguments\":{\"subject\":\"审批验证\",\"priority\":\"high\"}}]}")"
+    MCP_APPROVAL_RUN_ID="$(json_id "${MCP_APPROVAL_RUN_JSON}")"
+    MCP_WAITING="unknown"
+    if [ "${MCP_APPROVAL_RUN_CODE}" = "202" ] && [ -n "${MCP_APPROVAL_RUN_ID}" ]; then
+      for _attempt in $(seq 1 25); do
+        curl -s -o "${TMP_DIR}/mcp-approval-detail.json" \
+          "${RUNTIME}/api/v1/runs/${MCP_APPROVAL_RUN_ID}" \
+          -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" -H "X-Forge-Roles: ${ROLES}" || true
+        MCP_WAITING="$(json_value "${TMP_DIR}/mcp-approval-detail.json" run.status)"
+        if [ "${MCP_WAITING}" = "waiting_approval" ]; then
+          break
+        fi
+        sleep 1
+      done
+    fi
+    if [ "${MCP_WAITING}" = "waiting_approval" ]; then
+      echo "PASS 高风险工具调用进入 waiting_approval"
+      PASS=$((PASS + 1))
+    else
+      echo "FAIL 未进入待审批（status=${MCP_WAITING}）"
+      sed -n '1,14p' "${TMP_DIR}/mcp-approval-detail.json"
+      FAIL=$((FAIL + 1))
+    fi
+
+    curl -s -o "${TMP_DIR}/mcp-approvals.json" "${RUNTIME}/api/v1/approvals?status=pending&pageSize=20" \
+      -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" -H "X-Forge-Roles: ${ROLES}"
+    MCP_APPROVAL_ID="$(json_value "${TMP_DIR}/mcp-approvals.json" items.0.id)"
+    if [ -n "${MCP_APPROVAL_ID}" ]; then
+      check_status "发起人不能自批" "${RUNTIME}/api/v1/approvals/${MCP_APPROVAL_ID}/decision" 403 \
+        -X POST -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" \
+        -H "X-Forge-Roles: ${ROLES}" -H 'Content-Type: application/json' \
+        -d '{"decision":"APPROVE","comment":"自批应被拒绝"}'
+
+      check_body_contains "第一位审批人通过后仍需第二人" '"status":"pending"' \
+        "${RUNTIME}/api/v1/approvals/${MCP_APPROVAL_ID}/decision" -X POST \
+        -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: 018f0000-0000-7000-8000-000000000104" \
+        -H 'X-Forge-Roles: approver' -H 'Content-Type: application/json' \
+        -d '{"decision":"APPROVE","comment":"第一位审批人"}'
+
+      check_body_contains "第二位不同审批人通过（四眼）" '"status":"approved"' \
+        "${RUNTIME}/api/v1/approvals/${MCP_APPROVAL_ID}/decision" -X POST \
+        -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: 018f0000-0000-7000-8000-000000000105" \
+        -H 'X-Forge-Roles: approver' -H 'Content-Type: application/json' \
+        -d '{"decision":"APPROVE","comment":"第二位审批人"}'
+
+      MCP_APPROVAL_STATUS="unknown"
+      for _attempt in $(seq 1 30); do
+        curl -s -o "${TMP_DIR}/mcp-approval-detail.json" \
+          "${RUNTIME}/api/v1/runs/${MCP_APPROVAL_RUN_ID}" \
+          -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" -H "X-Forge-Roles: ${ROLES}" || true
+        MCP_APPROVAL_STATUS="$(json_value "${TMP_DIR}/mcp-approval-detail.json" run.status)"
+        if [ "${MCP_APPROVAL_STATUS}" = "succeeded" ] || [ "${MCP_APPROVAL_STATUS}" = "failed" ]; then
+          break
+        fi
+        sleep 1
+      done
+      if [ "${MCP_APPROVAL_STATUS}" = "succeeded" ]; then
+        echo "PASS 审批通过后 Run 恢复并真实执行 create_ticket"
+        PASS=$((PASS + 1))
+      else
+        echo "FAIL 审批后 Run（status=${MCP_APPROVAL_STATUS}）"
+        sed -n '1,16p' "${TMP_DIR}/mcp-approval-detail.json"
+        FAIL=$((FAIL + 1))
+      fi
+
+      check_status "跨租户读取审批返回 404" \
+        "${RUNTIME}/api/v1/approvals/${MCP_APPROVAL_ID}" 404 \
+        -H "X-Forge-Tenant: ${OTHER_TENANT}" -H "X-Forge-User: ${DEMO_USER}" -H "X-Forge-Roles: ${ROLES}"
+    else
+      echo "FAIL 未能取得待审批记录"
+      sed -n '1,12p' "${TMP_DIR}/mcp-approvals.json"
+      FAIL=$((FAIL + 1))
+    fi
+
+    check_body_contains "create_ticket 调用日志带审批号" '"approvalId":"' \
+      "${RUNTIME}/api/v1/tool-invocations?toolRef=mcp.${MCP_KEY}.create_ticket&pageSize=20" \
+      -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" -H "X-Forge-Roles: ${ROLES}"
+
+    check_status "配置租户级 deny 策略" "${API}/api/v1/tool-policies" 200 \
+      -X POST -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" \
+      -H "X-Forge-Roles: ${ROLES}" -H 'Content-Type: application/json' \
+      -d '{"subjectType":"tenant","toolRef":"mcp.'"${MCP_KEY}"'.delete_customer","decision":"deny"}'
+
+    MCP_DENY_RUN_JSON="${TMP_DIR}/mcp-deny-run.json"
+    MCP_DENY_RUN_CODE="$(curl -s -o "${MCP_DENY_RUN_JSON}" -w '%{http_code}' -X POST "${RUNTIME}/api/v1/runs" \
+      -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" \
+      -H "X-Forge-Roles: ${ROLES}" -H 'Content-Type: application/json' \
+      -d "{\"agentId\":\"${MCP_AGENT_ID}\",\"goal\":\"验证 deny 策略\",\"toolCalls\":[{\"toolRef\":\"mcp.${MCP_KEY}.delete_customer\",\"arguments\":{\"customer_id\":\"C-1\"}}]}")"
+    MCP_DENY_RUN_ID="$(json_id "${MCP_DENY_RUN_JSON}")"
+    MCP_DENY_STATUS="unknown"
+    if [ "${MCP_DENY_RUN_CODE}" = "202" ] && [ -n "${MCP_DENY_RUN_ID}" ]; then
+      for _attempt in $(seq 1 30); do
+        curl -s -o "${TMP_DIR}/mcp-deny-detail.json" "${RUNTIME}/api/v1/runs/${MCP_DENY_RUN_ID}" \
+          -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" -H "X-Forge-Roles: ${ROLES}" || true
+        MCP_DENY_STATUS="$(json_value "${TMP_DIR}/mcp-deny-detail.json" run.status)"
+        if [ "${MCP_DENY_STATUS}" = "succeeded" ] || [ "${MCP_DENY_STATUS}" = "failed" ]; then
+          break
+        fi
+        sleep 1
+      done
+    fi
+    check_body_contains "deny 策略不调用上游且记录 denied" '"status":"denied"' \
+      "${RUNTIME}/api/v1/tool-invocations?toolRef=mcp.${MCP_KEY}.delete_customer&pageSize=20" \
+      -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" -H "X-Forge-Roles: ${ROLES}"
+
+    curl -s -o /dev/null -X POST "http://127.0.0.1:19090/reset" \
+      -H 'Authorization: Bearer mock-token' || true
+    MCP_RETRY_RUN_JSON="${TMP_DIR}/mcp-retry-run.json"
+    MCP_RETRY_RUN_CODE="$(curl -s -o "${MCP_RETRY_RUN_JSON}" -w '%{http_code}' -X POST "${RUNTIME}/api/v1/runs" \
+      -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" \
+      -H "X-Forge-Roles: ${ROLES}" -H 'Content-Type: application/json' \
+      -d "{\"agentId\":\"${MCP_AGENT_ID}\",\"goal\":\"验证幂等重试\",\"toolCalls\":[{\"toolRef\":\"mcp.${MCP_KEY}.fail_once\",\"arguments\":{}}]}")"
+    MCP_RETRY_RUN_ID="$(json_id "${MCP_RETRY_RUN_JSON}")"
+    MCP_RETRY_STATUS="unknown"
+    if [ "${MCP_RETRY_RUN_CODE}" = "202" ] && [ -n "${MCP_RETRY_RUN_ID}" ]; then
+      for _attempt in $(seq 1 30); do
+        curl -s -o "${TMP_DIR}/mcp-retry-detail.json" "${RUNTIME}/api/v1/runs/${MCP_RETRY_RUN_ID}" \
+          -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" -H "X-Forge-Roles: ${ROLES}" || true
+        MCP_RETRY_STATUS="$(json_value "${TMP_DIR}/mcp-retry-detail.json" run.status)"
+        if [ "${MCP_RETRY_STATUS}" = "succeeded" ] || [ "${MCP_RETRY_STATUS}" = "failed" ]; then
+          break
+        fi
+        sleep 1
+      done
+    fi
+    for _attempt in $(seq 1 10); do
+      curl -s -o "${TMP_DIR}/mcp-retry-logs.json" \
+        "${RUNTIME}/api/v1/tool-invocations?toolRef=mcp.${MCP_KEY}.fail_once&pageSize=20" \
+        -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" -H "X-Forge-Roles: ${ROLES}" || true
+      if grep -q '"retryCount":1' "${TMP_DIR}/mcp-retry-logs.json"; then
+        break
+      fi
+      sleep 1
+    done
+    if [ "${MCP_RETRY_STATUS}" = "succeeded" ] && grep -q '"retryCount":1' "${TMP_DIR}/mcp-retry-logs.json"; then
+      echo "PASS 幂等工具 503 后自动重试成功（retryCount=1）"
+      PASS=$((PASS + 1))
+    else
+      echo "FAIL 幂等重试（status=${MCP_RETRY_STATUS}）"
+      sed -n '1,12p' "${TMP_DIR}/mcp-retry-logs.json"
+      FAIL=$((FAIL + 1))
+    fi
+
+    SSE_KEY="mockmcpsse${STAMP}"
+    SSE_SERVER_JSON="${TMP_DIR}/mcp-sse-server.json"
+    SSE_CREATE_CODE="$(curl -s -o "${SSE_SERVER_JSON}" -w '%{http_code}' -X POST "${API}/api/v1/mcp-servers" \
+      -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" \
+      -H "X-Forge-Roles: ${ROLES}" -H 'Content-Type: application/json' \
+      -d "{\"key\":\"${SSE_KEY}\",\"name\":\"Mock SSE-${STAMP}\",\"transport\":\"sse\",\"endpoint\":\"http://127.0.0.1:19090/sse\",\"authType\":\"bearer\",\"secret\":\"mock-token\",\"allowedHosts\":[\"127.0.0.1\"]}")"
+    SSE_SERVER_ID="$(json_id "${SSE_SERVER_JSON}")"
+    SSE_DISCOVER_CODE="$(curl -s -o "${TMP_DIR}/mcp-sse-discover.json" -w '%{http_code}' -X POST \
+      "${API}/api/v1/mcp-servers/${SSE_SERVER_ID}:discover" \
+      -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" -H "X-Forge-Roles: ${ROLES}")"
+    if [ "${SSE_CREATE_CODE}" = "201" ] && [ "${SSE_DISCOVER_CODE}" = "200" ] \
+        && grep -q '"toolCount":4' "${TMP_DIR}/mcp-sse-discover.json"; then
+      echo "PASS HTTP+SSE 连接器真实发现工具"
+      PASS=$((PASS + 1))
+    else
+      echo "FAIL HTTP+SSE 发现（create=${SSE_CREATE_CODE}, discover=${SSE_DISCOVER_CODE}）"
+      sed -n '1,12p' "${TMP_DIR}/mcp-sse-discover.json"
+      FAIL=$((FAIL + 1))
+    fi
+    if [ -n "${SSE_SERVER_ID}" ]; then
+      curl -s -o /dev/null -X POST "${API}/api/v1/mcp-servers/${SSE_SERVER_ID}:publish" \
+        -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" -H "X-Forge-Roles: ${ROLES}" || true
+      SSE_AGENT_JSON="${TMP_DIR}/mcp-sse-agent.json"
+      SSE_AGENT_CODE="$(curl -s -o "${SSE_AGENT_JSON}" -w '%{http_code}' -X POST "${API}/api/v1/agents" \
+        -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" \
+        -H "X-Forge-Roles: ${ROLES}" -H 'Content-Type: application/json' \
+        -d "{\"key\":\"verify-sse-${STAMP}\",\"name\":\"验证SSE Agent-${STAMP}\",\"templateKey\":\"task_coordinator\",\"modelAlias\":\"forge-standard\",\"visibility\":\"tenant\",\"tools\":[{\"ref\":\"mcp:${SSE_KEY}.echo\",\"policy\":\"allow\"}]}")"
+      SSE_AGENT_ID="$(json_id "${SSE_AGENT_JSON}")"
+      SSE_RUN_JSON="${TMP_DIR}/mcp-sse-run.json"
+      SSE_RUN_CODE="$(curl -s -o "${SSE_RUN_JSON}" -w '%{http_code}' -X POST "${RUNTIME}/api/v1/runs" \
+        -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" \
+        -H "X-Forge-Roles: ${ROLES}" -H 'Content-Type: application/json' \
+        -d "{\"agentId\":\"${SSE_AGENT_ID}\",\"goal\":\"通过 SSE 调用 MCP\",\"toolCalls\":[{\"toolRef\":\"mcp.${SSE_KEY}.echo\",\"arguments\":{\"message\":\"sse-ping\"}}]}")"
+      SSE_RUN_ID="$(json_id "${SSE_RUN_JSON}")"
+      SSE_RUN_STATUS="unknown"
+      if [ "${SSE_AGENT_CODE}" = "201" ] && [ "${SSE_RUN_CODE}" = "202" ] && [ -n "${SSE_RUN_ID}" ]; then
+        for _attempt in $(seq 1 30); do
+          curl -s -o "${TMP_DIR}/mcp-sse-detail.json" "${RUNTIME}/api/v1/runs/${SSE_RUN_ID}" \
+            -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" -H "X-Forge-Roles: ${ROLES}" || true
+          SSE_RUN_STATUS="$(json_value "${TMP_DIR}/mcp-sse-detail.json" run.status)"
+          if [ "${SSE_RUN_STATUS}" = "succeeded" ] || [ "${SSE_RUN_STATUS}" = "failed" ]; then
+            break
+          fi
+          sleep 1
+        done
+      fi
+      if [ "${SSE_RUN_STATUS}" = "succeeded" ] \
+          && grep -q 'sse-ping' "${TMP_DIR}/mcp-sse-detail.json"; then
+        echo "PASS Agent 运行时通过旧版 HTTP+SSE 传输真实调用 MCP"
+        PASS=$((PASS + 1))
+      else
+        echo "FAIL HTTP+SSE 调用（status=${SSE_RUN_STATUS}）"
+        sed -n '1,16p' "${TMP_DIR}/mcp-sse-detail.json"
+        FAIL=$((FAIL + 1))
+      fi
+      if [ -n "${SSE_AGENT_ID}" ]; then
+        curl -s -o /dev/null -X PATCH "${API}/api/v1/agents/${SSE_AGENT_ID}" \
+          -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" \
+          -H "X-Forge-Roles: ${ROLES}" -H 'Content-Type: application/json' \
+          -d '{"status":"archived"}' || true
+      fi
+      curl -s -o /dev/null -X POST "${API}/api/v1/mcp-servers/${SSE_SERVER_ID}:disable" \
+        -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" -H "X-Forge-Roles: ${ROLES}" || true
+    fi
+  fi
+fi
+
+echo
+echo "== P5 MCP 治理审计 =="
+sleep 2
+check_body_contains "审计包含 mcp.server.discover" 'mcp.server.discover' \
+  "${API}/api/v1/audit-logs?action=mcp.server.discover"
+check_body_contains "审计包含 tool.call.succeeded" 'tool.call.succeeded' \
+  "${API}/api/v1/audit-logs?action=tool.call.succeeded"
+check_body_contains "审计包含 tool.call.denied" 'tool.call.denied' \
+  "${API}/api/v1/audit-logs?action=tool.call.denied"
+check_body_contains "审计包含 approval.decision" 'approval.decision' \
+  "${API}/api/v1/audit-logs?action=approval.decision"
+
+echo
 echo "== 清理临时数据（尽力而为） =="
 if [ -n "${DOC_ID:-}" ]; then
   curl -s -o /dev/null -X DELETE "${RUNTIME}/api/v1/documents/${DOC_ID}" \
@@ -816,7 +1234,7 @@ if [ -n "${SESSION_ID:-}" ]; then
   curl -s -o /dev/null -X DELETE "${RUNTIME}/api/v1/sessions/${SESSION_ID}" \
     -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" || true
 fi
-for P4_AGENT_ID in "${P4_COORD_ID:-}" "${P4_MEMBER_ID:-}" "${P4_BATCH_AGENT_ID:-}"; do
+for P4_AGENT_ID in "${P4_COORD_ID:-}" "${P4_MEMBER_ID:-}" "${P4_BATCH_AGENT_ID:-}" "${MCP_AGENT_ID:-}"; do
   if [ -n "${P4_AGENT_ID}" ]; then
     curl -s -o /dev/null -X PATCH "${API}/api/v1/agents/${P4_AGENT_ID}" \
       -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" \
@@ -824,6 +1242,11 @@ for P4_AGENT_ID in "${P4_COORD_ID:-}" "${P4_MEMBER_ID:-}" "${P4_BATCH_AGENT_ID:-
       -d '{"status":"archived"}' || true
   fi
 done
+if [ -n "${MCP_SERVER_ID:-}" ]; then
+  curl -s -o /dev/null -X POST "${API}/api/v1/mcp-servers/${MCP_SERVER_ID}:disable" \
+    -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" \
+    -H "X-Forge-Roles: ${ROLES}" || true
+fi
 
 echo
 echo "== 结果：PASS=${PASS} FAIL=${FAIL} =="

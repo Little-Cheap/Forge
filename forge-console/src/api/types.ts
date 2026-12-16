@@ -1011,4 +1011,137 @@ export interface CreateRunRequest {
   agentId?: string;
   goal: string;
   inputs?: Record<string, unknown>;
+  toolCalls?: ToolCallRequest[];
+}
+
+export interface ToolCallRequest {
+  toolRef: string;
+  arguments: Record<string, unknown>;
+}
+
+export interface McpServerView {
+  id: string;
+  key: string;
+  name: string;
+  transport: 'streamable_http' | 'sse';
+  endpoint: string;
+  authType: 'none' | 'bearer' | 'api_key' | 'oauth2_client_credentials';
+  secretRef: string | null;
+  secretMasked: string | null;
+  authConfig: Record<string, unknown>;
+  riskLevel: string;
+  status: string;
+  allowedHosts: string[];
+  limits: Record<string, unknown>;
+  health: Record<string, unknown>;
+  toolCount: number;
+  lastTestedAt: string | null;
+  lastError: string | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+}
+
+export interface CreateMcpServerRequest {
+  key: string;
+  name: string;
+  transport: 'streamable_http' | 'sse';
+  endpoint: string;
+  authType: 'none' | 'bearer' | 'api_key' | 'oauth2_client_credentials';
+  secret?: string;
+  authConfig?: Record<string, unknown>;
+  riskLevel?: string;
+  allowedHosts?: string[];
+  limits?: Record<string, unknown>;
+  discoverOnCreate?: boolean;
+}
+
+export interface McpToolView {
+  id: string;
+  serverId: string;
+  serverKey: string;
+  name: string;
+  fullName: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+  outputSchema: Record<string, unknown> | null;
+  riskLevel: string;
+  defaultPolicy: string;
+  schemaHash: string;
+  schemaWarnings: string[];
+  enabled: boolean;
+  createdAt: string | null;
+}
+
+export interface ToolPolicyView {
+  id: string;
+  subjectType: string;
+  subjectId: string;
+  toolRef: string;
+  decision: 'allow' | 'approval' | 'deny';
+  constraints: Record<string, unknown>;
+  createdAt: string | null;
+  updatedAt: string | null;
+}
+
+export interface UpsertToolPolicyRequest {
+  subjectType: 'tenant' | 'agent' | 'team' | 'user' | 'role';
+  subjectId?: string;
+  toolRef: string;
+  decision: 'allow' | 'approval' | 'deny';
+  constraints?: Record<string, unknown>;
+}
+
+export interface ApprovalDecisionView {
+  id: string;
+  approvalId: string;
+  approverId: string;
+  approverName: string | null;
+  decision: string;
+  comment: string | null;
+  createdAt: string | null;
+}
+
+export interface ApprovalView {
+  id: string;
+  runId: string;
+  toolRef: string;
+  serverKey: string;
+  toolName: string;
+  riskLevel: string;
+  status: string;
+  requiredApprovals: number;
+  approvedCount: number;
+  approverRoles: string[];
+  requestedBy: string;
+  decidedBy: string | null;
+  expiresAt: string;
+  decidedAt: string | null;
+  comment: string | null;
+  argsPreview: Record<string, unknown>;
+  decisions: ApprovalDecisionView[];
+  canApprove: boolean;
+  createdAt: string | null;
+}
+
+export interface ToolInvocationView {
+  id: string;
+  runId: string;
+  stepKey: string;
+  toolRef: string;
+  serverKey: string;
+  toolName: string;
+  decision: string;
+  approvalId: string | null;
+  status: string;
+  argsDigest: string;
+  argsPreview: Record<string, unknown>;
+  resultPreview: string | null;
+  resultBytes: number | null;
+  retryCount: number;
+  latencyMs: number | null;
+  errorCode: string | null;
+  errorMessage: string | null;
+  requestedBy: string | null;
+  createdAt: string | null;
+  finishedAt: string | null;
 }

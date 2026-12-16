@@ -24,10 +24,17 @@ import type {
   AgentDetailView,
   AgentTemplateView,
   AgentView,
+  ApprovalView,
   CreateAgentBatchRequest,
   CreateAgentRequest,
+  CreateMcpServerRequest,
   CreateRunRequest,
   CreateTeamRequest,
+  McpServerView,
+  McpToolView,
+  ToolPolicyView,
+  ToolInvocationView,
+  UpsertToolPolicyRequest,
   RunDetailView,
   RunView,
   TeamView,
@@ -85,6 +92,13 @@ export interface RunQuery {
   pageSize?: number;
 }
 
+export interface ToolInvocationQuery {
+  status?: string;
+  toolRef?: string;
+  page?: number;
+  pageSize?: number;
+}
+
 const keys = {
   me: ['me'] as const,
   tenant: (id: string) => ['tenant', id] as const,
@@ -118,6 +132,11 @@ const keys = {
   agentTemplates: ['agent-templates'] as const,
   agents: ['agents'] as const,
   agent: (agentId: string) => ['agents', agentId] as const,
+  mcpServers: ['mcp', 'servers'] as const,
+  mcpTools: (serverId?: string) => ['mcp', 'tools', serverId ?? 'all'] as const,
+  toolPolicies: ['mcp', 'policies'] as const,
+  approvals: (status: string) => ['mcp', 'approvals', status] as const,
+  toolInvocations: (query: ToolInvocationQuery) => ['mcp', 'invocations', query] as const,
   teams: ['teams'] as const,
   runPage: (query: RunQuery) => ['runs', 'page', query] as const,
   runDetail: (runId: string) => ['runs', 'detail', runId] as const,
@@ -960,5 +979,138 @@ export function useResumeRun() {
       void queryClient.invalidateQueries({ queryKey: ['runs', 'page'] });
       void queryClient.invalidateQueries({ queryKey: keys.auditLogs });
     },
+  });
+}
+
+export function useMcpServers() {
+  return useQuery({
+    queryKey: keys.mcpServers,
+    queryFn: ({ signal }) => apiGet<McpServerView[]>('/api/v1/mcp-servers', signal),
+  });
+}
+
+export function useMcpTools(serverId?: string) {
+  return useQuery({
+    queryKey: keys.mcpTools(serverId),
+    queryFn: ({ signal }) => apiGet<McpToolView[]>(
+      `/api/v1/mcp-tools${serverId ? `?serverId=${serverId}` : ''}`, signal),
+    enabled: serverId !== 'none',
+  });
+}
+
+export function useToolPolicies() {
+  return useQuery({
+    queryKey: keys.toolPolicies,
+    queryFn: ({ signal }) => apiGet<ToolPolicyView[]>('/api/v1/tool-policies', signal),
+  });
+}
+
+function invalidateMcp(queryClient: ReturnType<typeof useQueryClient>) {
+  void queryClient.invalidateQueries({ queryKey: ['mcp'] });
+  void queryClient.invalidateQueries({ queryKey: keys.auditLogs });
+}
+
+export function useCreateMcpServer() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (request: CreateMcpServerRequest) =>
+      apiPost<McpServerView>('/api/v1/mcp-servers', request),
+    onSuccess: () => invalidateMcp(queryClient),
+  });
+}
+
+export function useMcpAction(action: 'discover' | 'test' | 'publish' | 'enable' | 'disable') {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (serverId: string) =>
+      apiPost<McpServerView>(`/api/v1/mcp-servers/${serverId}:${action}`),
+    onSuccess: () => invalidateMcp(queryClient),
+  });
+}
+
+export function useUpdateMcpServer() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ serverId, request }: {
+      serverId: string;
+      request: Omit<CreateMcpServerRequest, 'key'>;
+    }) => apiPatch<McpServerView>(`/api/v1/mcp-servers/${serverId}`, request),
+    onSuccess: () => invalidateMcp(queryClient),
+  });
+}
+
+export function useUpdateMcpTool() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ toolId, request }: {
+      toolId: string;
+      request: { riskLevel?: string; defaultPolicy?: string; enabled?: boolean; description?: string };
+    }) => apiPatch<McpToolView>(`/api/v1/mcp-tools/${toolId}`, request),
+    onSuccess: () => invalidateMcp(queryClient),
+  });
+}
+
+export function useUpsertToolPolicy() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (request: UpsertToolPolicyRequest) =>
+      apiPost<ToolPolicyView>('/api/v1/tool-policies', request),
+    onSuccess: () => invalidateMcp(queryClient),
+  });
+}
+
+export function useDeleteToolPolicy() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (policyId: string) => apiDelete(`/api/v1/tool-policies/${policyId}`),
+    onSuccess: () => invalidateMcp(queryClient),
+  });
+}
+
+export function useApprovals(status = 'pending') {
+  return useQuery({
+    queryKey: keys.approvals(status),
+    queryFn: ({ signal }) => apiGet<PageResponse<ApprovalView>>(
+      `/api/v1/approvals?status=${status}&pageSize=50`, signal),
+    refetchInterval: 5000,
+  });
+}
+
+export function useApprovalDecision() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ approvalId, decision, comment }: {
+      approvalId: string;
+      decision: 'APPROVE' | 'REJECT';
+      comment?: string;
+    }) => apiPost<ApprovalView>(`/api/v1/approvals/${approvalId}/decision`, { decision, comment }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['mcp', 'approvals'] });
+      void queryClient.invalidateQueries({ queryKey: ['runs'] });
+      void queryClient.invalidateQueries({ queryKey: keys.auditLogs });
+    },
+  });
+}
+
+function buildToolInvocationPath(query: ToolInvocationQuery): string {
+  const params = new URLSearchParams();
+  if (query.status) {
+    params.set('status', query.status);
+  }
+  if (query.toolRef) {
+    params.set('toolRef', query.toolRef);
+  }
+  params.set('page', String(query.page ?? 1));
+  params.set('pageSize', String(query.pageSize ?? 20));
+  return `/api/v1/tool-invocations?${params.toString()}`;
+}
+
+export function useToolInvocations(query: ToolInvocationQuery) {
+  return useQuery({
+    queryKey: keys.toolInvocations(query),
+    queryFn: ({ signal }) => apiGet<PageResponse<ToolInvocationView>>(
+      buildToolInvocationPath(query), signal),
+    placeholderData: keepPreviousData,
+    refetchInterval: 5000,
   });
 }

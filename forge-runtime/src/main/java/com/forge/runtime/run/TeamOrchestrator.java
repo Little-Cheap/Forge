@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.forge.common.error.ErrorCodes;
 import com.forge.common.error.ForgeException;
+import com.forge.common.mcp.SensitiveDataMasker;
 import com.forge.common.tenant.TenantContext;
 import com.forge.contracts.agent.AgentDefinitionView;
 import com.forge.contracts.team.TeamDefinitionView;
@@ -13,6 +14,7 @@ import com.forge.runtime.knowledge.DocumentService;
 import com.forge.runtime.knowledge.RetrievalHit;
 import com.forge.runtime.knowledge.RetrievalResponse;
 import com.forge.runtime.knowledge.RetrieveRequest;
+import com.forge.runtime.tool.McpToolExecutor;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -43,16 +45,18 @@ public class TeamOrchestrator {
     private final DocumentService documentService;
     private final TenantJdbc tenantJdbc;
     private final RunProperties properties;
+    private final McpToolExecutor toolExecutor;
     private final ObjectMapper json;
 
     public TeamOrchestrator(RunRepository repository, AgentModelClient modelClient,
                             DocumentService documentService, TenantJdbc tenantJdbc,
-                            RunProperties properties, ObjectMapper json) {
+                            RunProperties properties, McpToolExecutor toolExecutor, ObjectMapper json) {
         this.repository = repository;
         this.modelClient = modelClient;
         this.documentService = documentService;
         this.tenantJdbc = tenantJdbc;
         this.properties = properties;
+        this.toolExecutor = toolExecutor;
         this.json = json;
     }
 
@@ -121,8 +125,9 @@ public class TeamOrchestrator {
         Turn turn = beginTurn(tenant, ctx, agent, "目标：" + ctx.goal);
         try {
             String knowledge = knowledgeStep(tenant, ctx, turn, "agent:knowledge", agent, ctx.goal);
+            String toolResults = toolStep(tenant, ctx, turn, agent);
             StepOutcome result = modelStep(tenant, ctx, turn, "agent:model", agent,
-                    soloPrompt(ctx.goal, knowledge), "输出最终答案");
+                    soloPrompt(ctx.goal, knowledge, toolResults), "输出最终答案");
             finishTurn(tenant, ctx.runId, turn, "succeeded", result.text(), null);
             return result.text();
         } catch (CanceledSignal signal) {
@@ -434,6 +439,58 @@ public class TeamOrchestrator {
         return result;
     }
 
+    private String toolStep(TenantContext tenant, Ctx ctx, Turn turn, AgentDefinitionView agent) {
+        if (ctx.toolCalls.isEmpty()) {
+            return "";
+        }
+        StringBuilder builder = new StringBuilder();
+        int index = 0;
+        for (Map<String, Object> call : ctx.toolCalls) {
+            ctx.guard(tenant, repository);
+            String toolRef = String.valueOf(call.getOrDefault("toolRef", ""));
+            Map<String, Object> arguments = map(call.get("arguments"));
+            if (toolRef.isBlank()) {
+                continue;
+            }
+            String stepKey = "agent:tool:" + index;
+            index += 1;
+            long startedAt = System.currentTimeMillis();
+            McpToolExecutor.ToolOutcome outcome = toolExecutor.execute(tenant, ctx.runRow, stepKey,
+                    toolRef, arguments);
+            int latency = (int) (System.currentTimeMillis() - startedAt);
+            Map<String, Object> output = new LinkedHashMap<>();
+            output.put("ok", outcome.ok());
+            output.put("status", outcome.status());
+            output.put("toolRef", toolRef);
+            output.put("text", outcome.textForModel());
+            if (outcome.errorCode() != null) {
+                output.put("errorCode", outcome.errorCode());
+                output.put("error", outcome.message());
+            }
+            if (outcome.approvalId() != null) {
+                output.put("approvalId", outcome.approvalId());
+            }
+            repository.upsertStep(tenant, ctx.runId, turn.id(), turn.seq(), ctx.nextStep(), stepKey,
+                    "tool", agent.id(), agent.name(), outcome.ok() ? "succeeded" : "failed", 1,
+                    write(Map.of("toolRef", toolRef, "arguments", SensitiveDataMasker.maskMap(arguments))),
+                    write(output), outcome.errorCode(), 0, 0, latency);
+            repository.appendRunEvent(tenant, ctx.runId, "step.completed",
+                    Map.of("stepKey", stepKey, "type", "tool", "agent", agent.name(),
+                            "status", outcome.status(), "latencyMs", latency));
+            ctx.checkpoint(repository, tenant);
+            if (outcome.ok() && outcome.textForModel() != null
+                    && !outcome.textForModel().isBlank()) {
+                builder.append("工具 ").append(toolRef).append(" 返回：\n")
+                        .append(outcome.textForModel()).append("\n\n");
+            } else {
+                builder.append("工具 ").append(toolRef).append(" 失败：")
+                        .append(outcome.errorCode()).append(" ")
+                        .append(outcome.message() == null ? "" : outcome.message()).append("\n");
+            }
+        }
+        return builder.toString();
+    }
+
     private String renderKnowledge(Map<String, Object> output) {
         Object warning = output.get("warning");
         List<Map<String, Object>> hits = listOfMaps(output.get("hits"));
@@ -457,8 +514,9 @@ public class TeamOrchestrator {
                 + (tools.isEmpty() ? "" : "\n可用工具（仅声明，实际调用由平台策略控制）：" + String.join("、", tools));
     }
 
-    private String soloPrompt(String goal, String knowledge) {
+    private String soloPrompt(String goal, String knowledge, String toolResults) {
         return "目标：" + goal + (knowledge.isBlank() ? "" : "\n" + knowledge)
+                + (toolResults == null || toolResults.isBlank() ? "" : "\n" + toolResults)
                 + "\n请给出可执行的最终答复。";
     }
 
@@ -524,7 +582,7 @@ public class TeamOrchestrator {
     }
 
     private Ctx loadContext(TenantContext tenant, RunRepository.RunRow run, Plan plan) {
-        Ctx ctx = new Ctx(run.id(), run.tenantId(), run.input(), plan);
+        Ctx ctx = new Ctx(run.id(), run.tenantId(), run.input(), plan, run);
         repository.latestCheckpoint(tenant, run.id()).ifPresent(checkpoint ->
                 ctx.restore(readMap(checkpoint.state())));
         // 没有检查点时也要从已有 Turn/Step 继续编号，避免续跑撞 (run_id, seq) 唯一约束。
@@ -702,7 +760,9 @@ public class TeamOrchestrator {
         private final UUID runId;
         private final UUID tenantId;
         private final String goal;
+        private final RunRepository.RunRow runRow;
         private final Plan plan;
+        private final List<Map<String, Object>> toolCalls;
         private final long startedAt = System.currentTimeMillis();
         private final Map<String, Object> completed = new LinkedHashMap<>();
         private final Map<String, String> memberOutputs = new LinkedHashMap<>();
@@ -715,13 +775,15 @@ public class TeamOrchestrator {
         private long tokenOut;
         private boolean mock;
 
-        Ctx(UUID runId, UUID tenantId, String inputJson, Plan plan) {
+        Ctx(UUID runId, UUID tenantId, String inputJson, Plan plan, RunRepository.RunRow runRow) {
             this.runId = runId;
             this.tenantId = tenantId;
+            this.runRow = runRow;
             this.plan = plan;
             Map<String, Object> input = readMap(inputJson);
             Object goalValue = input.get("goal");
             this.goal = goalValue == null ? "" : String.valueOf(goalValue);
+            this.toolCalls = listOfMaps(input.get("toolCalls"));
         }
 
         int nextTurn() {

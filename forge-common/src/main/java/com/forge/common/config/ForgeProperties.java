@@ -50,7 +50,12 @@ public record ForgeProperties(
         @DefaultValue
         @NotNull
         @Valid
-        Gateway gateway) {
+        Gateway gateway,
+
+        @DefaultValue
+        @NotNull
+        @Valid
+        Mcp mcp) {
 
     /**
      * dev 模式用请求头模拟身份，只允许本地环境；生产误配时启动直接失败。
@@ -85,5 +90,17 @@ public record ForgeProperties(
     public record Gateway(
             @DefaultValue("http://localhost:8083") @NotBlank String baseUrl,
             @DefaultValue("3000") int timeoutMs) {
+    }
+
+    /**
+     * MCP 工具治理配置。master-key 只允许来自环境变量或 K8s Secret；
+     * local 环境为空时使用测试密钥，非 local 环境保存凭据会直接失败。
+     */
+    public record Mcp(
+            @DefaultValue("") String masterKey,
+            @DefaultValue("5") int connectTimeoutSeconds,
+            @DefaultValue("30") int requestTimeoutSeconds,
+            @DefaultValue("60") int credentialLeaseSeconds,
+            @DefaultValue("true") boolean allowLocalEndpoints) {
     }
 }

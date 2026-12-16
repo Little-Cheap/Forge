@@ -11,10 +11,12 @@ import {
   ControlOutlined,
   DashboardOutlined,
   ExperimentOutlined,
+  FileSearchOutlined,
   FileTextOutlined,
   MessageOutlined,
   PlayCircleOutlined,
   RobotOutlined,
+  SafetyCertificateOutlined,
   SearchOutlined,
   UserSwitchOutlined,
 } from '@ant-design/icons';
@@ -50,6 +52,15 @@ const NAV_ITEMS: MenuProps['items'] = [
   },
   {
     type: 'group',
+    label: '工具治理',
+    children: [
+      { key: '/mcp/servers', icon: <ApiOutlined />, label: 'MCP 服务' },
+      { key: '/mcp/approvals', icon: <SafetyCertificateOutlined />, label: '审批队列' },
+      { key: '/mcp/invocations', icon: <FileSearchOutlined />, label: '调用日志' },
+    ],
+  },
+  {
+    type: 'group',
     label: '知识',
     children: [{ key: '/knowledge', icon: <BookOutlined />, label: '知识库' }],
   },
@@ -81,7 +92,7 @@ const NAV_ITEMS: MenuProps['items'] = [
         disabled: true,
         label: (
           <span className="nav-label">
-            评测与发布 <span className="nav-tag">P5</span>
+            评测与发布 <span className="nav-tag">P6</span>
           </span>
         ),
       },
@@ -90,6 +101,9 @@ const NAV_ITEMS: MenuProps['items'] = [
 ];
 
 const SELECTED_PREFIXES = [
+  '/mcp/servers',
+  '/mcp/approvals',
+  '/mcp/invocations',
   '/service/tickets',
   '/settings/tenant',
   '/settings/channels',
@@ -110,6 +124,15 @@ function selectedKey(pathname: string): string {
 }
 
 function crumbs(pathname: string): string[] {
+  if (pathname.startsWith('/mcp/servers')) {
+    return ['工具治理', 'MCP 服务与工具'];
+  }
+  if (pathname.startsWith('/mcp/approvals')) {
+    return ['工具治理', '审批队列'];
+  }
+  if (pathname.startsWith('/mcp/invocations')) {
+    return ['工具治理', '调用日志'];
+  }
   if (pathname.startsWith('/service/tickets/')) {
     return ['客服', '工单', '详情'];
   }

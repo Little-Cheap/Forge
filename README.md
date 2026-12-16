@@ -15,8 +15,78 @@ P3 应用生成与一键部署已落地：应用/版本/部署/路由/访问策�
 P4 多智能体团队协作已落地：Agent 定义与版本注册、模板批量生成、Supervisor / Pipeline 两种
 最小协作拓扑、Run / Turn / Step 状态机、检查点与断点续跑、租户并发与每日配额、Mock 显式标注，
 以及 Agent 工作室 / 团队编排 / 运行追踪三个控制台页面。
-仍**不包含**：任意工具调用的完整 ReAct 循环与审批中心、团队可视化拖拽画布、跨实例分布式运行队列、
-K8s 集群下发与触发器接收端；相关能力以明确空状态、`rendered` 状态或限制说明占位，不伪造数据。
+P5 MCP 工具注册与调用治理已落地：租户级 HTTP/SSE MCP 服务注册、凭据 AES-GCM 加密与掩码展示、
+tools/list 缓存与 schema 校验、allow/approval/deny 三态策略、四眼审批与短期凭据租约、
+Agent 运行时真实工具调用（超时/重试/出网白名单/统一错误/脱敏审计）及三个控制台治理页面。
+仍**不包含**：任意自定义脚本沙箱、团队可视化拖拽画布、跨实例分布式运行队列、K8s 集群下发与
+触发器接收端；相关能力以明确空状态、`rendered` 状态或限制说明占位，不伪造数据。
+
+## P5 MCP 工具注册与调用治理（本次实现）
+
+| 能力 | 实现 |
+| --- | --- |
+| 服务注册 | `cp.mcp_server` 支持 `streamable_http` 与 `sse`；租户级 key 唯一；`POST /api/v1/mcp-servers` 注册，`PATCH` 修改，`:enable/:disable` 启停，`:test` 真实 initialize + tools/list 健康检查 |
+| 凭据托管 | 凭据写入 `cp.credential.ciphertext`（AES-256-GCM，主密钥来自 `FORGE_MCP_MASTER_KEY`）；接口只返回 `secretMasked`；OAuth2 client_credentials 在签发租约时换取短期 access token；`cp.credential_lease` 绑定 Run/工具、默认 60 秒过期 |
+| 工具目录 | `:discover` 拉取 `tools/list`，校验工具名与 inputSchema，落 `cp.mcp_tool` 快照；全名 `mcp.{serverKey}.{toolName}`；缓存支持手动刷新，缺失工具标记停用；schema 宽松项写入 `schema_warnings` |
+| 策略解析 | `cp.tool_policy` 支持 tenant/team/agent/user/role 主体；解析优先级：平台 critical deny > 租户 deny > Agent/团队 deny > Agent/团队 allow/approval > 租户策略 > 风险默认；高风险默认双人审批 |
+| 四眼审批 | `rt.approval` + `rt.approval_decision`；发起人不能自批，同一审批人去重，`requiredApprovals` 默认高风险 2、其余 1；审批通过 Run 从 `waiting_approval` 恢复，拒绝/超时把拒绝结论返回模型 |
+| 运行时调用 | `forge-runtime` 通过内部接口读绑定，申请短期凭据租约后真实调用 MCP `tools/call`；参数按 inputSchema 校验；超时 1-120 秒；仅幂等/只读工具自动重试（最多 2 次）；统一错误码；结果截断并标记为不可信数据 |
+| 出网白名单 | endpoint host 必须命中连接器 `allowedHosts`；生产强制 HTTPS，拒绝云元数据、链路本地、回环与私网；本地仅允许显式声明的 `127.0.0.1/localhost` |
+| 审计 | 每次工具调用写 `rt.tool_invocation`（参数摘要、脱敏预览、结果大小、重试、耗时、审批号），并通过 `AuditClient` 写 `tool.call.started/completed/denied/failed`、`approval.decision`；控制台只展示掩码 |
+| 控制台 | `/mcp/servers` 服务注册/体检/发现/发布/停用、工具风险与默认策略、策略配置；`/mcp/approvals` 审批队列与四眼进度；`/mcp/invocations` 调用日志、脱敏参数与结果预览 |
+| 本地验证 | `tools/mock-mcp-server/server.py` 是真实 HTTP MCP Server（强制 Bearer `mock-token`，支持 Streamable HTTP 与 SSE、幂等重试）；`make verify` 用它验证注册、发现、真实调用、四眼审批、deny、重试、脱敏与跨租户 |
+
+P5 关键接口：
+
+```text
+GET    /api/v1/mcp-servers
+POST   /api/v1/mcp-servers
+GET    /api/v1/mcp-servers/{id}
+PATCH  /api/v1/mcp-servers/{id}
+POST   /api/v1/mcp-servers/{id}:discover
+POST   /api/v1/mcp-servers/{id}:refresh
+POST   /api/v1/mcp-servers/{id}:test
+POST   /api/v1/mcp-servers/{id}:publish
+POST   /api/v1/mcp-servers/{id}:enable
+POST   /api/v1/mcp-servers/{id}:disable
+GET    /api/v1/mcp-tools?serverId=
+PATCH  /api/v1/mcp-tools/{id}
+GET    /api/v1/tool-policies
+POST   /api/v1/tool-policies
+DELETE /api/v1/tool-policies/{id}
+GET    /api/v1/approvals?status=&page=&pageSize=
+GET    /api/v1/approvals/{id}
+POST   /api/v1/approvals/{id}/decision
+GET    /api/v1/tool-invocations?status=&toolRef=&page=&pageSize=
+GET    /api/v1/tool-invocations/{id}
+GET    /internal/v1/tool-bindings?agentId=&teamId=
+POST   /internal/v1/credentials/{id}:lease
+```
+
+运行方式：`POST /api/v1/runs` 支持 `toolCalls: [{toolRef, arguments}]`（单次最多 10 个）。
+Agent 定义中的工具引用使用 `mcp:{serverKey}.{toolName}`，运行时/策略/日志统一使用
+`mcp.{serverKey}.{toolName}`。
+
+迁移：`forge-api` 新增 `cp/V5__p5_mcp_governance.sql`（鉴权配置、schema 告警、团队策略、
+凭据租约与 RLS），`forge-runtime` 新增 `rt/V8__p5_mcp_tool_invocation.sql`
+（审批上下文、调用明细、`tool` step 类型与 RLS）。
+
+与详设的已知偏差：
+
+- 工具调用入口目前由 Run 的 `toolCalls` 显式驱动（模型侧工具选择尚未接入 OpenAI `tool_calls` 循环）；
+- 审批等待使用运行线程每 1 秒轮询数据库，超时即拒绝；多副本部署需改为事件通知或租约队列；
+- 出网校验在应用层做 DNS 解析与地址判断，未接入企业级 egress gateway / NetworkPolicy；
+- 凭据主密钥目前是进程内 AES 数据密钥，生产建议改接 KMS/Vault 并做轮换；
+- SSE 旧版传输按单次会话读取事件流，长连接断线重连与 session 续期未做。
+
+本地验证：
+
+```bash
+make up                 # 依赖 + 编译 + 迁移 + 四个服务
+make mock-mcp           # 可选：手动启动 mock MCP（verify 会自动拉起）
+make verify             # 含 P5 注册/发现/真实调用/四眼审批/deny/重试/脱敏/跨租户断言
+make console            # http://localhost:5173，进入 MCP 服务 / 审批队列 / 调用日志
+```
 
 ## P4 多智能体团队协作（本次实现）
 
@@ -68,7 +138,7 @@ GET    /internal/v1/teams/{teamId}/definition
 与详设的已知偏差：
 
 - Agent 系统提示直接存于 `cp.agent_version.spec.prompt.system`，未落地对象存储的提示词文件；
-- 工具只做声明与策略校验，P4 实际执行的是知识库检索（`kbRefs` → `kb.knowledge_base`）；MCP 工具调用循环与审批未实现；
+- 工具只做声明与策略校验，P4 实际执行的是知识库检索（`kbRefs` → `kb.knowledge_base`）；MCP 工具执行与审批已在 P5 补齐；
 - Supervisor 成员按顺序执行，`maxConcurrency` 只做校验与记录，未做并行调度；Pipeline 同理；
 - 团队仅支持创建/查询，暂不支持编辑成员或画布拖拽；Run 队列与租户并发计数为单实例内存实现，多副本需换 Redis 令牌桶；
 - 续跑以 Run 创建时冻结的定义为准，不会自动采用 Agent 新版本。

@@ -29,6 +29,8 @@ export default defineConfig(({ mode }) => {
         '/api/v1/analytics': { target: runtimeTarget, changeOrigin: true },
         '/api/v1/reports': { target: runtimeTarget, changeOrigin: true },
         '/api/v1/runs': { target: runtimeTarget, changeOrigin: true },
+        '/api/v1/approvals': { target: runtimeTarget, changeOrigin: true },
+        '/api/v1/tool-invocations': { target: runtimeTarget, changeOrigin: true },
         // 渠道配置与测试由 forge-channel-gateway 提供，必须先于通用 /api 匹配
         '/api/v1/channel-apps': { target: channelTarget, changeOrigin: true },
         '/api': { target: apiTarget, changeOrigin: true },

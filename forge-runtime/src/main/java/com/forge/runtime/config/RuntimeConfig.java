@@ -1,10 +1,13 @@
 package com.forge.runtime.config;
 
 import com.forge.common.config.ForgeProperties;
+import com.forge.common.mcp.McpProtocolClient;
 import com.forge.common.tenant.DevTenantContextResolver;
 import com.forge.common.tenant.TenantContextWebFilter;
 import com.forge.common.web.ForgeWebFluxExceptionHandler;
 import com.forge.common.web.RequestContextWebFilter;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.time.Duration;
 import javax.sql.DataSource;
 import org.apache.ibatis.plugin.Interceptor;
 import org.mybatis.spring.annotation.MapperScan;
@@ -51,5 +54,11 @@ public class RuntimeConfig {
     @Bean
     public TransactionTemplate transactionTemplate(PlatformTransactionManager transactionManager) {
         return new TransactionTemplate(transactionManager);
+    }
+
+    @Bean
+    public McpProtocolClient mcpProtocolClient(ObjectMapper json, ForgeProperties properties) {
+        return new McpProtocolClient(json,
+                Duration.ofSeconds(Math.max(1, properties.mcp().connectTimeoutSeconds())));
     }
 }

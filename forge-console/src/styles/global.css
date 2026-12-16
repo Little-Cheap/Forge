@@ -1428,3 +1428,20 @@ code,
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+/* P5 MCP 工具治理 */
+
+.mt-16 { margin-top: 16px; }
+
+.mb-12 { margin-bottom: 12px; }
+
+.maskable {
+  display: inline-block;
+  max-width: 100%;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: #f7f8fa;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}

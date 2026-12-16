@@ -128,6 +128,19 @@ public class RunService {
             }
             // goal 是运行主键语义的一部分，不允许被 inputs 中的同名字段覆盖。
             input.put("goal", goal);
+            if (request.toolCalls() != null && !request.toolCalls().isEmpty()) {
+                if (request.toolCalls().size() > 10) {
+                    throw ForgeException.badRequest("RUN_TOOL_CALLS_TOO_MANY",
+                            "单次运行最多执行 10 个工具调用");
+                }
+                for (CreateRunRequest.ToolCallRequest call : request.toolCalls()) {
+                    if (call.toolRef() == null || !call.toolRef().matches("^mcp\\.[a-z][a-z0-9-]*\\.[A-Za-z0-9_.-]{1,64}$")) {
+                        throw ForgeException.badRequest("RUN_TOOL_REF_INVALID",
+                                "工具引用需为 mcp.serverKey.toolName：" + call.toolRef());
+                    }
+                }
+                input.put("toolCalls", request.toolCalls());
+            }
             repository.insertRun(tenant, runId, sessionId, agentId, agentVersionId, teamId, mode,
                     write(input), definitionJson, properties.maxAttempts());
             submit(tenant, runId);
