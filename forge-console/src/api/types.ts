@@ -624,3 +624,169 @@ export interface ReportRunQuery {
   page?: number;
   pageSize?: number;
 }
+
+// ---------------------------------------------------------------- P3 应用平台
+
+export interface AppSpecPage {
+  key: string;
+  type: 'chat' | 'form' | 'ticket' | string;
+  title: string;
+  config: Record<string, unknown>;
+}
+
+export interface AppSpecDocument {
+  apiVersion: string;
+  kind: string;
+  metadata: { key: string; name: string; description?: string | null };
+  spec: {
+    agentRef?: string;
+    knowledgeBaseRef?: string;
+    pages: AppSpecPage[];
+    permissions: { visibility: 'private' | 'roles' | 'tenant'; roles: string[]; allowAnonymous: boolean };
+    triggers: AppTriggerView[];
+    resources?: Record<string, unknown>;
+    environments?: string[];
+  };
+}
+
+export interface AppTriggerView {
+  type: 'webhook' | 'schedule' | 'channel' | 'event' | string;
+  key: string;
+  config: Record<string, unknown>;
+  enabled: boolean;
+}
+
+export interface AppView {
+  id: string;
+  key: string;
+  name: string;
+  description: string | null;
+  templateKey: string | null;
+  status: string;
+  ownerId: string;
+  latestVersion: number | null;
+  latestVersionStatus: string | null;
+  deploymentCount: number;
+  createdAt: string | null;
+  updatedAt: string | null;
+}
+
+export interface AppVersionView {
+  id: string;
+  appId: string;
+  version: number;
+  status: 'draft' | 'published' | 'deprecated' | string;
+  schemaVersion: string;
+  spec: AppSpecDocument;
+  bundleDigest: string | null;
+  changelog: string | null;
+  createdBy: string;
+  createdAt: string | null;
+  publishedAt: string | null;
+  triggers: AppTriggerView[];
+}
+
+export interface AppDeploymentView {
+  id: string;
+  appId: string;
+  appVersionId: string;
+  version: number;
+  environment: 'dev' | 'staging' | 'prod' | string;
+  driver: string;
+  status: 'pending' | 'deploying' | 'active' | 'rendered' | 'failed' | 'superseded' | 'rolled_back' | string;
+  unitRef: string | null;
+  accessUrl: string | null;
+  health: Record<string, unknown>;
+  runtime: Record<string, unknown>;
+  failureReason: string | null;
+  previousId: string | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+}
+
+export interface AppRouteView {
+  id: string;
+  appId: string;
+  deploymentId: string;
+  environment: string;
+  path: string;
+  accessUrl: string;
+  status: string;
+  updatedAt: string | null;
+}
+
+export interface AppAccessPolicyView {
+  appId: string;
+  visibility: 'private' | 'roles' | 'tenant' | string;
+  roles: string[];
+  allowAnonymous: boolean;
+  updatedBy: string | null;
+  updatedAt: string | null;
+}
+
+export interface AppDetailView {
+  app: AppView;
+  versions: AppVersionView[];
+  deployments: AppDeploymentView[];
+  routes: AppRouteView[];
+  triggers: AppTriggerView[];
+  accessPolicy: AppAccessPolicyView;
+}
+
+export interface AppTemplateView {
+  key: string;
+  name: string;
+  description: string;
+  pageType: string;
+  capabilities: string[];
+  defaultTriggers: AppTriggerView[];
+  defaultSpec: AppSpecDocument;
+}
+
+export interface AppIssue {
+  level: 'error' | 'warning' | string;
+  code: string;
+  field: string;
+  message: string;
+}
+
+export interface AppValidationView {
+  valid: boolean;
+  issues: AppIssue[];
+}
+
+export interface AppPreviewView {
+  appKey: string;
+  appName: string;
+  version: number;
+  status: string;
+  spec: AppSpecDocument;
+  html: string;
+  warnings: AppIssue[];
+}
+
+export interface CreateAppRequest {
+  key: string;
+  name: string;
+  description?: string;
+  templateKey: string;
+  agentRef?: string;
+  knowledgeBaseRef?: string;
+  pageType?: string;
+  visibility?: 'private' | 'roles' | 'tenant';
+  roles?: string[];
+  allowAnonymous?: boolean;
+  triggers?: AppTriggerView[];
+  changelog?: string;
+}
+
+export interface UpdateAppAccessPolicyRequest {
+  visibility: 'private' | 'roles' | 'tenant';
+  roles: string[];
+  allowAnonymous: boolean;
+}
+
+export interface DeployAppRequest {
+  environment: 'dev' | 'staging' | 'prod';
+  version?: number | null;
+}

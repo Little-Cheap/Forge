@@ -2,6 +2,7 @@ import { useState } from 'react';
 import {
   ApiOutlined,
   ApartmentOutlined,
+  AppstoreOutlined,
   AuditOutlined,
   BankOutlined,
   BellOutlined,
@@ -31,6 +32,7 @@ const NAV_ITEMS: MenuProps['items'] = [
     type: 'group',
     label: '业务',
     children: [
+      { key: '/apps', icon: <AppstoreOutlined />, label: '应用' },
       { key: '/ask', icon: <MessageOutlined />, label: '问答' },
       { key: '/service/tickets', icon: <ContainerOutlined />, label: '工单' },
     ],
@@ -95,6 +97,7 @@ const SELECTED_PREFIXES = [
   '/analytics/quality',
   '/analytics/reports',
   '/knowledge',
+  '/apps',
   '/ask',
 ];
 
@@ -129,6 +132,12 @@ function crumbs(pathname: string): string[] {
   }
   if (pathname.startsWith('/analytics/reports')) {
     return ['洞察', '报表中心'];
+  }
+  if (pathname.startsWith('/apps/')) {
+    return ['业务', '应用', '详情'];
+  }
+  if (pathname.startsWith('/apps')) {
+    return ['业务', '应用'];
   }
   if (pathname.startsWith('/ask')) {
     return ['工作台', '问答'];
@@ -185,7 +194,7 @@ export function AppShell() {
 
         <div className="side-foot">
           <div>V1 控制台 · develop</div>
-          <div>问答、知识库、工单、看板与报表已接真实接口</div>
+          <div>应用生成、一键部署、问答、工单与报表已接真实接口</div>
         </div>
       </Sider>
 

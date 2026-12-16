@@ -10,10 +10,64 @@ P1 支持 txt/md 知识库摄取与 pgvector 检索、Mock/OpenAI 兼容模型�
 指派、状态流转、公开评论/内部备注与 SLA；身份、租户、功能开关、审计与渠道健康继续走真实接口。
 P2 报表与看板已落地：质量看板接真实 SQL 聚合与 ECharts，报表中心支持内置模板、参数化查询、
 分页、CSV 导出与日/周定时推送（复用飞书出站、含重试与执行状态）。
-仍**不包含**：工单 AI 摘要/建议回复、审批中心、应用构建/部署执行（返回 501）、
-完整 Agent 工具调用循环，相关位置用明确空状态占位，不伪造数据。
+P3 应用生成与一键部署已落地：应用/版本/部署/路由/访问策略六张表与 RLS、模板化创建向导、
+草稿与发布、部署驱动 SPI（本地真实进程 + K8s 清单）、健康检查、失败回退、回滚与访问控制。
+仍**不包含**：工单 AI 摘要/建议回复、审批中心、完整 Agent 工具调用循环、K8s 集群下发与触发器接收端，
+相关位置用明确空状态或 `rendered` 状态占位，不伪造数据或发布成功。
 
-## 0. P2 报表与看板（本次实现）
+## 0. P3 应用生成与一键部署（本次实现）
+
+| 能力 | 实现 |
+| --- | --- |
+| 应用模型 | `cp.app`、`cp.app_version`、`cp.app_deployment`、`cp.app_trigger`、`cp.app_route`、`cp.app_access_policy`；全部 `ENABLE/FORCE ROW LEVEL SECURITY`，策略为 `tenant_id = current_setting('forge.tenant_id')`，失败关闭 |
+| 创建向导 | `GET /api/v1/app-templates` 返回问答助手 / 表单收集 / 工单入口三个模板；`POST /api/v1/apps` 按模板生成 `forge/v1` 定义与 v1 草稿；页面类型 `chat/form/ticket` |
+| 能力组合 | Agent 引用校验同租户、`active` 且存在已发布版本；知识库引用属于运行时域，只做格式提示，不伪造存在性；触发器支持 webhook/schedule/channel/event |
+| 草稿与版本 | `POST /apps/{id}/versions` 克隆最新版本为下一个草稿，`PUT` 仅允许改 draft；`POST ...:validate` 返回 error/warning；`POST ...:publish` 计算规范化 JSON 的 SHA-256 摘要并冻结版本，旧 published 自动 deprecated |
+| 页面渲染 | 服务端渲染无脚本 HTML（内联 CSS），所有用户内容 HTML 转义；问答/工单入口链接到既有控制台能力，表单提交按钮保持禁用并明确「触发器接口未接入」，不内置模型调用 |
+| 部署 SPI | `com.forge.spi.app.AppDeploymentDriver`：`deploy/rollback/destroy/health/supports`；产物以 `Map<filename, bytes>` 传入，驱动不依赖页面 schema |
+| 本地驱动 | dev/staging：写入 `.run/apps/{tenant}/{app}/v{version}-{deploymentId}/`，启动真实 `python3 -m http.server` 进程，端口 `18100-18199`，轮询 `/health.json` 校验进程、HTTP 状态与应用标记；任一项失败返回 `failed` 并记录日志尾部 |
+| K8s 驱动 | prod：生成 ConfigMap、Secret、Deployment、Service、Ingress（host + TLS Secret 注解）与可选 HPA；不连接集群，状态固定为 `rendered`，健康里 `applied=false`，绝不返回 `active` |
+| 发布健康检查 | 先写 `deploying`，驱动健康通过后才写 `active` 并切换 `cp.app_route`；未通过写 `failed` + `failureReason`，路由保持上一部署 |
+| 失败回退 | 部署失败时检查上一部署健康；不健康则用原产物与原端口重启并再次健康检查，结果写入本次 `health.rollback`；没有上一部署时明确记录不可回退 |
+| 回滚 | `POST /deployments/{id}:rollback` 复用上一部署的不可变产物与单元，必要时重启进程，成功后旧记录 `rolled_back`、上一记录 `active`、路由切回；失败返回 409 且不改变当前 active |
+| 访问路由 | 每个应用每个环境一条 `cp.app_route`；本地进程只绑定 `127.0.0.1`，对外统一走 `GET /apps/{tenantCode}/{appKey}`，先校验租户与访问策略再代取页面 |
+| 访问策略 | visibility `tenant/roles/private` + roles + allowAnonymous；`GET /apps/{id}/access-check` 返回当前身份判定；跨租户访问统一 404，越权 403 |
+| 并发与隔离 | 所有 SQL 带 `tenant_id` 并经 RLS；部署记录保留完整 `health/runtime`；应用 key 与版本号唯一约束 |
+| 审计 | `app.create`、`app.update`、`app.version.create/update/publish`、`app.deploy`、`app.deployment.promote/rollback`、`app.access.update` 写审计；只记录 ID、状态、环境、驱动与版本，不记录页面正文 |
+| 控制台 | 新增「应用」列表、五步创建向导（基础/能力与页面/权限/触发器/确认）、详情页（版本与发布、预览抽屉、部署、回滚、访问设置、路由）、部署历史与失败原因 |
+
+P3 关键接口：
+
+```text
+GET    /api/v1/app-templates
+GET    /api/v1/apps
+POST   /api/v1/apps
+GET    /api/v1/apps/{appId}
+PATCH  /api/v1/apps/{appId}
+POST   /api/v1/apps/{appId}/versions
+PUT    /api/v1/apps/{appId}/versions/{version}
+POST   /api/v1/apps/{appId}/versions/{version}:validate
+POST   /api/v1/apps/{appId}/versions/{version}:publish
+GET    /api/v1/apps/{appId}/versions/{version}/preview
+GET    /api/v1/apps/{appId}/deployments
+POST   /api/v1/apps/{appId}/deployments
+GET    /api/v1/apps/{appId}/routes
+GET    /api/v1/apps/{appId}/access
+PUT    /api/v1/apps/{appId}/access
+GET    /api/v1/apps/{appId}/access-check
+GET    /api/v1/deployments/{id}
+POST   /api/v1/deployments/{id}:promote
+POST   /api/v1/deployments/{id}:rollback
+GET    /apps/{tenantCode}/{appKey}                 (访问网关，HTML)
+GET    /apps/{tenantCode}/{appKey}/health          (生效部署健康)
+```
+
+环境与驱动：`forge.app.enabled`、`forge.app.public-base-url`、`forge.app.console-base-url`、
+`forge.app.local.run-dir/port-min/port-max/bind-host/python/start-timeout-ms/health-timeout-ms`、
+`forge.app.k8s.domain/ingress-class/image/namespace-prefix/container-port`。
+dev/staging 固定选 local，prod 固定选 k8s；没有匹配驱动时返回 503 `APP_DRIVER_NOT_AVAILABLE`。
+
+## 0.1 P2 报表与看板
 
 | 能力 | 实现 |
 | --- | --- |
@@ -52,7 +106,7 @@ POST   /internal/v1/channel-notifications/report            (渠道网关内部�
 权限：质量看板与报表查看给 `tenant_admin` / `tenant_owner` / `operator` / `service_agent` /
 `service_supervisor`；定时任务管理与重试仅租户管理员；普通成员返回 403。
 
-## 0.1 P1 知识问答与工单闭环
+## 0.2 P1 知识问答与工单闭环
 
 | 能力 | 实现 |
 | --- | --- |
@@ -113,8 +167,8 @@ forge-bom/                依赖版本统一管理
 forge-common/             租户上下文、错误模型、ULID/UUIDv7、审计注解、RLS 拦截器、Web 过滤器
 forge-contracts/          API DTO、审计事件、事件信封
 forge-plugins/
-  forge-plugin-spi/       模型/检索/工具/渠道/沙箱/执行引擎/应用部署 SPI
-forge-api/                控制面（Spring MVC）：租户、功能开关、审计查询、内部审计写入、应用 501
+  forge-plugin-spi/       模型/检索/工具/渠道/沙箱/执行引擎/应用部署驱动 SPI
+forge-api/                控制面（Spring MVC）：租户、功能开关、审计查询、应用平台与部署驱动
 forge-runtime/            数据面（Spring WebFlux）：知识库摄取/检索、问答会话、SSE 流式、反馈
 forge-model-gateway/      模型网关（Spring WebFlux）：OpenAI 兼容接口 + Mock Provider + Embeddings
 forge-channel-gateway/    渠道网关（Spring WebFlux）：Webhook 501 骨架 + /channels/health
@@ -367,6 +421,15 @@ make console
 | `FORGE_API_URL` | `http://localhost:8081` | 运行时调用审计与成员目录内部接口的地址 |
 | `FORGE_MEMBER_DIRECTORY_TIMEOUT_MS` | `2000` | 成员目录读取超时；失败只影响显示名与选人列表 |
 | `FORGE_TRACING_ENABLED` | `false` | OTel 链路（M0 默认关闭） |
+| `FORGE_APP_PLATFORM_ENABLED` | `true` | 应用平台开关；关闭后 dev/staging/prod 均无可用驱动 |
+| `FORGE_APP_PUBLIC_BASE_URL` | `http://localhost:8081` | 访问 URL 前缀；本地驱动返回 `{base}/apps/{tenant}/{app}` |
+| `FORGE_CONSOLE_BASE_URL` | `http://localhost:5173` | 应用入口页跳转问答/工单控制台的地址 |
+| `FORGE_APP_RUN_DIR` | `.run/apps` | 本地静态产物与 K8s 清单目录 |
+| `FORGE_APP_PORT_MIN` / `_MAX` | `18100` / `18199` | 本地进程端口区间 |
+| `FORGE_APP_BIND_HOST` | `127.0.0.1` | 本地进程绑定地址，只允许本机访问 |
+| `FORGE_APP_PYTHON` | `python3` | 本地驱动启动静态服务器的解释器 |
+| `FORGE_APP_K8S_DOMAIN` | `apps.forge.example.com` | K8s Ingress 域名后缀 |
+| `FORGE_APP_K8S_IMAGE` | `ghcr.io/forge/app-runtime:0.1.0` | K8s Deployment 镜像（仅清单，未下发） |
 
 本地数据库角色与密码见 `deploy/compose/postgres/init/01-init-schemas.sql`，仅用于本地；
 生产必须由密钥管理注入。
@@ -389,10 +452,11 @@ make console
 - 审计日志只允许追加：迁移中撤销了应用角色对 `audit.audit_log` 的 UPDATE/DELETE。
 - 分区表已创建 2026-12 至 2027-02 的月分区；自动分区维护任务尚未实现（见第 10 节）。
 
-当前迁移统计：6 个 schema、12 个 Flyway 迁移文件 + 3 个本地种子（P1 新增 `rt.session_message`、
+当前迁移统计：6 个 schema、13 个 Flyway 迁移文件 + 3 个本地种子（P1 新增 `rt.session_message`、
 kb 文档列/索引，以及工单 `rt.ticket` / `rt.ticket_comment` / `rt.ticket_event` 与
 `rt.session.ticket_id/mode`；P2 新增 `rt.session_message.fallback`、`rt.report_schedule`、
-`rt.report_run` 与报表索引）、全库 60 条 RLS 策略（P2 新增 2 条）。
+`rt.report_run` 与报表索引；P3 新增 `cp.app*` 六张应用平台表）、全库 73 条 RLS 策略
+（P2 新增 2 条，P3 新增 6 条）。
 另外把 `audit` 基线版本从 V2 调整为 V1000：cp 与 audit 共用 api 的 Flyway 历史表，
 原 cp V2 与 audit V2 会在启动时触发 “Found more than one migration with version 2”，
 调整后 `make migrate` 可在空库一次跑通。
@@ -420,24 +484,42 @@ kb 文档列/索引，以及工单 `rt.ticket` / `rt.ticket_comment` / `rt.ticke
   `report.run.trigger/retry` 由控制台用户触发；定时执行以 `actorType=system` 写入
   `report.run.succeeded/failed`（模板、尝试次数、是否重试、错误摘要）。不记录 CSV 内容、
   接收人 open_id 与会话正文。
+- P3 应用审计：`app.create`、`app.update`、`app.version.create/update/publish`、`app.deploy`、
+  `app.deployment.promote/rollback`、`app.access.update` 由控制面 `@Audited` 同步写入；
+  只记录应用/版本/部署 ID、环境、驱动、状态与失败摘要，不记录页面正文或访问令牌。
 - 审计失败不会回滚业务，但会记录 ERROR 日志与 `forge_audit_write_failures_total` 指标；
   Outbox 重试在 M1 实现。
 
 ## 9. 验证结果（本地实测）
 
-- `mvn test`：71 个用例通过（ArchUnit 3、审计哈希链 2、Mock Embedding 3、分块 4、提示词/置信度 2、
-  工单 SLA 4、工单状态机/权限 6、P2 报表时间范围/周期/CSV/摘要 14，另有渠道网关 33 个
-  协议/路由/卡片用例）。本轮在本机 Temurin 21 + Maven 3.9.9 上实测 `BUILD SUCCESS`。
-- `forge-console`：`npm run lint` 0 error（stylelint 通过）、`npm test` 16 个用例通过、
-  `npm run build` 通过；ECharts 独立 vendor chunk（520KB / gzip 175KB）。
-- 数据库：在本机 PostgreSQL 17.12 + pgvector 0.8.0 上执行全部 Flyway 迁移，
-  `rt.flyway_schema_history` V1–V6 全部 `success=t`；`rt.report_schedule`、`rt.report_run`
-  均为 `rowsecurity=t`、`forcerowsecurity=t`；全库 60 条 RLS 策略。
-- RLS 直连验证（以 `forge_runtime` 角色）：demo 租户可见 3 条定时任务 / 3 条执行记录，
-  其他租户均为 0；在 demo 上下文插入其他租户报表任务被 RLS `WITH CHECK` 拒绝。
-- `tools/verify.sh`：本机真实四服务 + PostgreSQL 上 **PASS=57 FAIL=0**，覆盖 P0/P1 既有链路与
-  P2 看板权限、7 个报表模板、参数化分页、CSV、定时任务 CRUD/立即执行/执行记录、跨租户 404、
-  报表审计与系统执行审计。
+- `mvn test`：79 个用例通过（ArchUnit 3、审计哈希链 2、Mock Embedding 3、分块 4、提示词/置信度 2、
+  工单 SLA 4、工单状态机/权限 6、P2 报表时间范围/周期/CSV/摘要 14、渠道网关 33，
+  P3 应用校验/渲染/K8s 清单/本地驱动失败语义 8）。本轮在本机 Temurin 21 + Maven 3.9.9 上实测
+  `BUILD SUCCESS`。
+- `forge-console`：`npm run lint` 0 error（stylelint 通过）、`npm test` 20 个用例通过、
+  `npm run build` 通过；ECharts 独立 vendor chunk。
+- 数据库：在本机 PostgreSQL 17 + pgvector 上执行全部 Flyway 迁移，
+  `rt.flyway_schema_history` V1–V6 全部 `success=t`，`cp` V1/V2/V3 全部 `success=t`；
+  `cp.app*` 六张表均为 `rowsecurity=t`、`forcerowsecurity=t`；全库 73 条 RLS 策略
+  （P3 新增 6 条）。P3 迁移为 `cp` V3 `p3 app platform`。
+- `tools/verify.sh`：本机真实四服务 + PostgreSQL 上 **PASS=83 FAIL=0**，覆盖 P0/P1/P2 既有链路、
+  P3 模板/应用创建、草稿校验、发布、dev 本地真实进程部署、访问网关版本头、访问策略 403/200、
+  v2 部署与回滚、回滚重启已停止单元、prod K8s 清单 `rendered`、跨租户 404、归档与五类 P3 审计。
+- P3 专项实测（本机无 Docker/K8s）：
+  - dev 部署真实启动 `python3 -m http.server`（18100），`health.json` 返回 200 且应用标记匹配，
+    记录 `status=active`、`health.healthy=true`、`runtime.pid/port`；通过
+    `GET /apps/demo/{key}` 取到 HTML 且响应头 `X-Forge-App-Version: 1`。
+  - 将访问策略改为 `roles=[service_agent]` 后，`member` 身份请求返回 403，`service_agent`
+    返回 200；改回 `tenant` 后恢复。
+  - v2 部署后 kill v1 进程，再回滚 v2：驱动在原端口重启 v1 产物并健康检查通过，旧记录
+    `rolled_back`、路由版本头回到 1，说明回滚不是只改数据库状态。
+  - 端口耗尽专项：以单端口区间 18150-18150 启动第二个 api 实例，v1 成功后 v2 部署返回
+    `status=failed`、`failureReason=本地端口区间无可用端口`、`health.rollback.restored=true`、
+    `action=previous_still_healthy`，路由与访问仍为 v1，未伪造成功。
+  - prod 部署返回 `status=rendered`、`driver=k8s`、`health.applied=false`，清单文件真实落盘
+    `Deployment/Service/Ingress/ConfigMap/Secret`，并明确提示未连接集群。
+  - 跨租户读取应用返回 404；`app.create`、`app.version.publish`、`app.deploy`、
+    `app.deployment.rollback`、`app.access.update` 均写入审计。
 - P2 专项实测：
   - 真实调用问答接口创建会话并提交差评后，看板返回 `sessionCount=1`、`messageCount=2`、
     `fallbackRate=1.0`、`negativeFeedback=1`、`positiveRate=0`，与数据库一致；删除会话后
@@ -469,7 +551,17 @@ make build && make migrate && make run && make verify
 | --- | --- | --- |
 | IAM / OIDC | M0 未引入 Spring Security，用 `X-Forge-*` 请求头模拟身份，且仅允许 local | M1 接入 OIDC Resource Server + JWT 租户声明 |
 | 租户创建 | 只有 seed 的 demo 租户；创建/删除需平台管理员，未开放 API | M1 提供平台管理员接口与双人审批 |
-| 应用部署 | 全部 501，仅 `AppRuntimeProvisioner` 空实现 | P1 按 07 文档实现 |
+| 部署 SPI | 07 文档的 `AppRuntimeProvisioner` 只有接口与空实现；P3 新增 `AppDeploymentDriver`（产物字节 + 驱动返回 health/runtime），删除 `NoopAppRuntimeProvisioner`，旧接口保留但不再注册 Bean | 架构师确认后把 07 文档 SPI 改为 `AppDeploymentDriver` |
+| 应用部署（K8s） | prod 驱动只生成 Deployment/Service/Ingress/ConfigMap/Secret/HPA 清单，不连接集群、不下发；状态为 `rendered`，健康 `applied=false`，不计为发布成功；Ingress 默认关闭 TLS 重定向，TLS Secret 需由 cert-manager/运维创建后启用 | 接入集群凭据与 K8s Client 后执行 apply、readiness 与自动回滚 |
+| 应用运行时 | 本地驱动用 `python3 -m http.server` 托管无脚本静态页，进程只绑定 `127.0.0.1`；无 TLS、无限流、无独立配额 | 生产改为共享应用运行时 + Ingress/网关；本地仅用于开发验证 |
+| 页面能力 | 只渲染 chat/form/ticket 入口页；问答和工单通过链接跳转既有控制台，表单提交按钮禁用，不内置模型调用或任意 JS | 引入页面 DSL/组件渲染器与安全 iframe 后补齐交互 |
+| 触发器 | 发布时写入 `cp.app_trigger` 并校验结构；Webhook 接收、HMAC 校验、定时调度与渠道注册未实现 | 接入统一 Webhook 入口、限流与签名校验，复用现有调度器 |
+| Agent 引用 | 直接查 `cp.agent` 校验同租户、active、存在 published 版本；当前没有 Agent 管理页，演示租户无 Agent 时不能绑定 | Agent 工作室落地后从真实目录选择 |
+| 知识库引用 | `kb` schema 归 forge-runtime 所有，控制面只做格式提示，不跨服务校验存在性 | 增加运行时内部校验接口，或由架构师确认跨域契约 |
+| 应用删除 | 只提供归档 `PATCH status=archived`，不物理删除版本/部署产物 | 增加保留期与清理任务 |
+| 部署并发 | 部署同步执行并占用数据库事务，本地健康检查最长 10 秒；无分布式锁，同一应用并发部署最后写入者生效 | 改为异步任务 + 应用级锁 + 部署队列 |
+| 访问控制 | 策略判定与 `/apps/{tenant}/{app}` 网关已真实生效；dev 模式缺省身份会注入 tenant_admin，匿名策略只能在显式身份头下验证 | 接入 OIDC/JWT 后由网关统一鉴权，并补匿名会话 |
+| 回滚保留 | 旧部署单元在成功部署后保留进程用于快速回滚，不做自动回收；多次发布可能累积本地进程 | 增加回滚窗口与进程回收策略 |
 | Agent 运行时 | 已实现问答最小闭环（检索→上下文→模型→引用）；工具调用循环、Run 状态机与审批仍未实现 | M3 |
 | 渠道 | 仅 501 骨架与 SPI | M6 |
 | 知识格式 | P1 仅 txt/md，同步摄取；PDF/Word/网页与 OCR 未支持 | P2 引入解析器与异步任务 |
@@ -498,7 +590,7 @@ make build && make migrate && make run && make verify
 | 追踪 | OTel 依赖已引入但默认关闭 | 接入 OTLP Collector 后开启 |
 | 插件模块 | 只创建 `forge-plugin-spi`；`forge-plugin-model/tool/channel` 待首个真实适配器出现时创建 | M2/M5/M6 |
 | 镜像 | 未配置 Jib/CI | 部署阶段补充 |
-| 文档表结构偏差 | `cp.team_member` 增加 `tenant_id` 以满足 RLS 规则；`cp.app*` 按 07 文档不迁移 | 与架构师确认后回写文档 |
+| 文档表结构偏差 | `cp.team_member` 增加 `tenant_id` 以满足 RLS 规则；07 文档的 `cp.app*` 已在 P3 迁移，并新增 `cp.app_route` / `cp.app_access_policy`（文档原 `cp.app_permission` 未单独建表，权限内嵌版本 spec + 独立策略表） | 与架构师确认后回写 07/08 文档 |
 | 报表分页 | 报表查询使用 `page/pageSize`（offset），便于报表页码与总数展示；与 08 文档通用接口的游标分页不同，已限制 `pageSize ≤ 200` 且导出上限 20000 行 | 需要超大结果集时改键集分页 |
 | 定时任务租户发现 | RLS 下运行时不能跨租户扫描，调度器只遍历 `forge.report.scheduler.tenant-ids`；生产由外部调度器按租户调用内部接口 | 平台任务编排接入后由平台按租户触发 |
 | 飞书报表内容 | 推送摘要文本 + 控制台链接，不直接发 CSV 附件（channel-gateway 尚无飞书文件上传） | 接入飞书文件上传后发送 CSV |
@@ -521,3 +613,10 @@ make build && make migrate && make run && make verify
 9. 控制台质量看板与工单指标口径；引用支持跳转原文页；SSE 支持断线续传。
 10. P2 后续：模型成本看板（`gw.usage_record`）、报表模板参数化列/分组、飞书 CSV 附件、
     报表订阅按角色/用户组展开、定时任务分布式锁与错过补偿。
+11. P3 后续（集群）：接入 K8s Client 执行清单 apply，读取 Deployment readiness 回写健康；
+    接入 dev/staging/prod 晋级与蓝绿/金丝雀切流。
+12. P3 后续（触发器）：统一 Webhook 入口 + HMAC 校验 + 限流，定时触发器复用 P2 调度器，
+    渠道触发器注册到 channel-gateway。
+13. P3 后续（页面）：页面 DSL/组件渲染器与安全 iframe，表单提交与问答真正跑在应用运行时内；
+    应用级配额、日志与使用量分析。
+14. P3 后续（运维）：部署异步化、应用级分布式锁、旧部署进程/产物回收与保留期策略。

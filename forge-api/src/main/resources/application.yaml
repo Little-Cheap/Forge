@@ -49,6 +49,24 @@ forge:
   gateway:
     base-url: ${FORGE_MODEL_GATEWAY_URL:http://localhost:8083}
     timeout-ms: 3000
+  app:
+    enabled: ${FORGE_APP_PLATFORM_ENABLED:true}
+    public-base-url: ${FORGE_APP_PUBLIC_BASE_URL:http://localhost:8081}
+    console-base-url: ${FORGE_CONSOLE_BASE_URL:http://localhost:5173}
+    local:
+      run-dir: ${FORGE_APP_RUN_DIR:.run/apps}
+      port-min: ${FORGE_APP_PORT_MIN:18100}
+      port-max: ${FORGE_APP_PORT_MAX:18199}
+      bind-host: ${FORGE_APP_BIND_HOST:127.0.0.1}
+      python: ${FORGE_APP_PYTHON:python3}
+      start-timeout-ms: ${FORGE_APP_START_TIMEOUT_MS:10000}
+      health-timeout-ms: ${FORGE_APP_HEALTH_TIMEOUT_MS:3000}
+    k8s:
+      domain: ${FORGE_APP_K8S_DOMAIN:apps.forge.example.com}
+      ingress-class: ${FORGE_APP_K8S_INGRESS_CLASS:nginx}
+      image: ${FORGE_APP_K8S_IMAGE:ghcr.io/forge/app-runtime:0.1.0}
+      namespace-prefix: ${FORGE_APP_K8S_NAMESPACE_PREFIX:forge-apps}
+      container-port: ${FORGE_APP_K8S_CONTAINER_PORT:8080}
 
 management:
   endpoints:

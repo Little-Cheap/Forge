@@ -1,5 +1,7 @@
 import { Navigate, RouterProvider, createBrowserRouter } from 'react-router-dom';
 import { AppShell } from '@/components/AppShell';
+import { AppDetailPage } from '@/pages/apps/AppDetailPage';
+import { AppsPage } from '@/pages/apps/AppsPage';
 import { AskPage } from '@/pages/ask/AskPage';
 import { KnowledgePage } from '@/pages/knowledge/KnowledgePage';
 import { QualityPage } from '@/pages/analytics/QualityPage';
@@ -18,6 +20,8 @@ const router = createBrowserRouter([
     element: <AppShell />,
     children: [
       { index: true, element: <Navigate to="/ask" replace /> },
+      { path: 'apps', element: <AppsPage /> },
+      { path: 'apps/:id', element: <AppDetailPage /> },
       { path: 'ask', element: <AskPage /> },
       { path: 'service/tickets', element: <TicketsPage /> },
       { path: 'service/tickets/:id', element: <TicketDetailPage /> },

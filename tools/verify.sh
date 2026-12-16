@@ -406,6 +406,183 @@ if [ -n "${SCHEDULE_ID}" ]; then
 fi
 
 echo
+echo "== P3 应用：模板 / 版本 / 发布 / 本地部署 / 回滚 / K8s 清单 =="
+APP_KEY="verify-app-${STAMP}"
+APP_JSON="${TMP_DIR}/app.json"
+APP_CODE="$(curl -s -o "${APP_JSON}" -w '%{http_code}' -X POST "${API}/api/v1/apps" \
+  -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" \
+  -H "X-Forge-Roles: ${ROLES}" -H 'Content-Type: application/json' \
+  -d "{\"key\":\"${APP_KEY}\",\"name\":\"验证应用-${STAMP}\",\"description\":\"verify.sh P3 临时应用\",\"templateKey\":\"form_intake\",\"pageType\":\"form\",\"visibility\":\"tenant\",\"roles\":[],\"allowAnonymous\":false,\"changelog\":\"verify.sh 创建\"}")"
+APP_ID="$(json_id "${APP_JSON}")"
+if [ "${APP_CODE}" = "201" ] && [ -n "${APP_ID}" ]; then
+  echo "PASS 创建应用并生成 v1 草稿（${APP_ID}）"
+  PASS=$((PASS + 1))
+else
+  echo "FAIL 创建应用（HTTP ${APP_CODE}）"
+  sed -n '1,8p' "${APP_JSON}"
+  FAIL=$((FAIL + 1))
+fi
+
+if [ -n "${APP_ID}" ]; then
+  check_body_contains "模板列表包含表单收集" '"form_intake"' "${API}/api/v1/app-templates" \
+    -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" -H "X-Forge-Roles: ${ROLES}"
+  check_body_contains "版本校验通过" '"valid":true' \
+    "${API}/api/v1/apps/${APP_ID}/versions/1:validate" -X POST \
+    -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" -H "X-Forge-Roles: ${ROLES}"
+  check_body_contains "版本发布成功" '"status":"published"' \
+    "${API}/api/v1/apps/${APP_ID}/versions/1:publish" -X POST \
+    -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" -H "X-Forge-Roles: ${ROLES}"
+  check_status "跨租户读取应用返回 404" "${API}/api/v1/apps/${APP_ID}" 404 \
+    -H "X-Forge-Tenant: ${OTHER_TENANT}" -H "X-Forge-User: ${DEMO_USER}" -H "X-Forge-Roles: ${ROLES}"
+
+  DEPLOY1_JSON="${TMP_DIR}/deploy1.json"
+  DEPLOY1_CODE="$(curl -s -o "${DEPLOY1_JSON}" -w '%{http_code}' -X POST \
+    "${API}/api/v1/apps/${APP_ID}/deployments" \
+    -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" \
+    -H "X-Forge-Roles: ${ROLES}" -H 'Content-Type: application/json' \
+    -d '{"environment":"dev","version":1}')"
+  DEPLOY1_ID="$(json_id "${DEPLOY1_JSON}")"
+  ACCESS_URL="$(grep -o '"accessUrl":"[^"]*"' "${DEPLOY1_JSON}" | head -1 | cut -d'"' -f4)"
+  if [ "${DEPLOY1_CODE}" = "201" ] && grep -q '"status":"active"' "${DEPLOY1_JSON}" \
+      && grep -q '"healthy":true' "${DEPLOY1_JSON}" && [ -n "${ACCESS_URL}" ]; then
+    echo "PASS dev 本地部署生效并健康检查通过（${ACCESS_URL}）"
+    PASS=$((PASS + 1))
+  else
+    echo "FAIL dev 本地部署（HTTP ${DEPLOY1_CODE}）"
+    sed -n '1,14p' "${DEPLOY1_JSON}"
+    FAIL=$((FAIL + 1))
+  fi
+
+  if [ -n "${ACCESS_URL}" ]; then
+    PAGE_CODE="$(curl -s -o "${TMP_DIR}/app-page.html" -D "${TMP_DIR}/app-page.headers" \
+      -w '%{http_code}' "${ACCESS_URL}" \
+      -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" -H "X-Forge-Roles: ${ROLES}")"
+    if [ "${PAGE_CODE}" = "200" ] && grep -q "验证应用-${STAMP}" "${TMP_DIR}/app-page.html" \
+        && grep -qi 'x-forge-app-version: 1' "${TMP_DIR}/app-page.headers"; then
+      echo "PASS 通过访问网关取到 v1 页面（含版本响应头）"
+      PASS=$((PASS + 1))
+    else
+      echo "FAIL 访问应用页面（HTTP ${PAGE_CODE}）"
+      sed -n '1,8p' "${TMP_DIR}/app-page.headers"
+      FAIL=$((FAIL + 1))
+    fi
+
+    check_body_contains "访问路由健康检查为 active" '"status":"active"' \
+      "${ACCESS_URL}/health" \
+      -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" -H "X-Forge-Roles: ${ROLES}"
+
+    check_status "保存 roles 访问策略" "${API}/api/v1/apps/${APP_ID}/access" 200 \
+      -X PUT -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" \
+      -H "X-Forge-Roles: ${ROLES}" -H 'Content-Type: application/json' \
+      -d '{"visibility":"roles","roles":["service_agent"],"allowAnonymous":false}'
+    check_status "普通成员被访问策略拒绝" "${ACCESS_URL}" 403 \
+      -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_EMPLOYEE}" -H 'X-Forge-Roles: member'
+    check_status "坐席角色可访问" "${ACCESS_URL}" 200 \
+      -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_AGENT}" -H 'X-Forge-Roles: service_agent'
+    check_status "恢复同租户可见" "${API}/api/v1/apps/${APP_ID}/access" 200 \
+      -X PUT -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" \
+      -H "X-Forge-Roles: ${ROLES}" -H 'Content-Type: application/json' \
+      -d '{"visibility":"tenant","roles":[],"allowAnonymous":false}'
+  fi
+
+  VERSION2_JSON="${TMP_DIR}/version2.json"
+  VERSION2_CODE="$(curl -s -o "${VERSION2_JSON}" -w '%{http_code}' -X POST \
+    "${API}/api/v1/apps/${APP_ID}/versions" \
+    -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" \
+    -H "X-Forge-Roles: ${ROLES}" -H 'Content-Type: application/json' \
+    -d '{"changelog":"verify.sh v2"}')"
+  if [ "${VERSION2_CODE}" = "201" ] && grep -q '"version":2' "${VERSION2_JSON}"; then
+    echo "PASS 克隆生成 v2 草稿"
+    PASS=$((PASS + 1))
+  else
+    echo "FAIL 创建 v2 草稿（HTTP ${VERSION2_CODE}）"
+    sed -n '1,8p' "${VERSION2_JSON}"
+    FAIL=$((FAIL + 1))
+  fi
+  check_status "发布 v2" "${API}/api/v1/apps/${APP_ID}/versions/2:publish" 200 -X POST \
+    -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" -H "X-Forge-Roles: ${ROLES}"
+
+  DEPLOY2_JSON="${TMP_DIR}/deploy2.json"
+  DEPLOY2_CODE="$(curl -s -o "${DEPLOY2_JSON}" -w '%{http_code}' -X POST \
+    "${API}/api/v1/apps/${APP_ID}/deployments" \
+    -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" \
+    -H "X-Forge-Roles: ${ROLES}" -H 'Content-Type: application/json' \
+    -d '{"environment":"dev","version":2}')"
+  DEPLOY2_ID="$(json_id "${DEPLOY2_JSON}")"
+  if [ "${DEPLOY2_CODE}" = "201" ] && grep -q '"status":"active"' "${DEPLOY2_JSON}" \
+      && [ -n "${DEPLOY2_ID}" ]; then
+    echo "PASS v2 dev 部署生效（${DEPLOY2_ID}）"
+    PASS=$((PASS + 1))
+  else
+    echo "FAIL v2 dev 部署（HTTP ${DEPLOY2_CODE}）"
+    sed -n '1,14p' "${DEPLOY2_JSON}"
+    FAIL=$((FAIL + 1))
+  fi
+
+  if [ -n "${DEPLOY2_ID}" ] && [ -n "${ACCESS_URL}" ]; then
+    PREV_PID="$(grep -o '"pid":[0-9]*' "${DEPLOY1_JSON}" | head -1 | cut -d: -f2)"
+    if [ -n "${PREV_PID}" ] && kill "${PREV_PID}" 2>/dev/null; then
+      sleep 1
+      echo "INFO 已停止 v1 单元进程（pid=${PREV_PID}），用于验证回滚重启"
+    fi
+    check_body_contains "回滚到 v1（上一单元已停止，驱动重启）" '"status":"rolled_back"' \
+      "${API}/api/v1/deployments/${DEPLOY2_ID}:rollback" -X POST \
+      -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" -H "X-Forge-Roles: ${ROLES}"
+    curl -s -o /dev/null -D "${TMP_DIR}/app-page2.headers" "${ACCESS_URL}" \
+      -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" -H "X-Forge-Roles: ${ROLES}"
+    if grep -qi 'x-forge-app-version: 1' "${TMP_DIR}/app-page2.headers"; then
+      echo "PASS 回滚后访问路由切回 v1"
+      PASS=$((PASS + 1))
+    else
+      echo "FAIL 回滚后访问路由未切回 v1"
+      sed -n '1,8p' "${TMP_DIR}/app-page2.headers"
+      FAIL=$((FAIL + 1))
+    fi
+    if pgrep -f "http.server.*${APP_KEY}/v1-" >/dev/null 2>&1; then
+      echo "PASS 回滚真实重启了上一部署单元进程"
+      PASS=$((PASS + 1))
+    else
+      echo "FAIL 回滚未重启上一部署单元进程"
+      FAIL=$((FAIL + 1))
+    fi
+  fi
+
+  PROD_JSON="${TMP_DIR}/deploy-prod.json"
+  PROD_CODE="$(curl -s -o "${PROD_JSON}" -w '%{http_code}' -X POST \
+    "${API}/api/v1/apps/${APP_ID}/deployments" \
+    -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" \
+    -H "X-Forge-Roles: ${ROLES}" -H 'Content-Type: application/json' \
+    -d '{"environment":"prod","version":2}')"
+  if [ "${PROD_CODE}" = "201" ] && grep -q '"status":"rendered"' "${PROD_JSON}" \
+      && grep -q '"driver":"k8s"' "${PROD_JSON}" && grep -q '"applied":false' "${PROD_JSON}"; then
+    echo "PASS prod 生成 K8s 清单且未假报 active"
+    PASS=$((PASS + 1))
+  else
+    echo "FAIL prod K8s 清单（HTTP ${PROD_CODE}）"
+    sed -n '1,14p' "${PROD_JSON}"
+    FAIL=$((FAIL + 1))
+  fi
+  if find .run/apps -path "*${APP_KEY}/v2-*/k8s-bundle/k8s/deployment.yaml" -print -quit 2>/dev/null | grep -q .; then
+    echo "PASS K8s 清单文件已落盘（Deployment/Service/Ingress/ConfigMap/Secret）"
+    PASS=$((PASS + 1))
+  else
+    echo "FAIL 未找到 K8s 清单文件"
+    FAIL=$((FAIL + 1))
+  fi
+
+  ARCHIVE_CODE="$(curl -s -o /dev/null -w '%{http_code}' -X PATCH "${API}/api/v1/apps/${APP_ID}" \
+    -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" \
+    -H "X-Forge-Roles: ${ROLES}" -H 'Content-Type: application/json' -d '{"status":"archived"}')"
+  if [ "${ARCHIVE_CODE}" = "200" ]; then
+    echo "PASS 归档清理临时应用"
+    PASS=$((PASS + 1))
+  else
+    echo "FAIL 归档临时应用（HTTP ${ARCHIVE_CODE}）"
+    FAIL=$((FAIL + 1))
+  fi
+fi
+
+echo
 echo "== P1 写操作审计 =="
 sleep 2
 check_body_contains "审计包含 document.upload" 'document.upload' \
@@ -437,6 +614,19 @@ if [ -f "${RUN_JSON:-/nonexistent}" ] && grep -q '"status":"failed"' "${RUN_JSON
 else
   echo "SKIP 本次执行未失败（或未执行），跳过 report.run.failed 审计断言"
 fi
+
+echo
+echo "== P3 应用审计 =="
+check_body_contains "审计包含 app.create" 'app.create' \
+  "${API}/api/v1/audit-logs?action=app.create"
+check_body_contains "审计包含 app.version.publish" 'app.version.publish' \
+  "${API}/api/v1/audit-logs?action=app.version.publish"
+check_body_contains "审计包含 app.deploy" 'app.deploy' \
+  "${API}/api/v1/audit-logs?action=app.deploy"
+check_body_contains "审计包含 app.deployment.rollback" 'app.deployment.rollback' \
+  "${API}/api/v1/audit-logs?action=app.deployment.rollback"
+check_body_contains "审计包含 app.access.update" 'app.access.update' \
+  "${API}/api/v1/audit-logs?action=app.access.update"
 
 echo
 echo "== 清理临时数据（尽力而为） =="

@@ -13,6 +13,14 @@ import {
   saveDownloadedFile,
 } from './client';
 import type {
+  AppAccessPolicyView,
+  AppDeploymentView,
+  AppDetailView,
+  AppPreviewView,
+  AppTemplateView,
+  AppValidationView,
+  AppVersionView,
+  AppView,
   AskMessageView,
   AskSessionView,
   AuditLogQuery,
@@ -23,9 +31,11 @@ import type {
   ChannelTestSendRequest,
   ChannelTestSendResult,
   AssignTicketRequest,
+  CreateAppRequest,
   CreateKnowledgeBaseRequest,
   CreateTicketCommentRequest,
   CreateTicketRequest,
+  DeployAppRequest,
   DocumentDetailView,
   DocumentView,
   FeatureFlagView,
@@ -52,6 +62,7 @@ import type {
   TicketStats,
   TicketView,
   TransitionTicketRequest,
+  UpdateAppAccessPolicyRequest,
   UpdateTenantRequest,
 } from './types';
 
@@ -81,6 +92,10 @@ const keys = {
   reportSchedules: ['reports', 'schedules'] as const,
   reportRuns: (query: ReportRunQuery) => ['reports', 'runs', query] as const,
   reportRecipients: ['reports', 'recipients'] as const,
+  apps: ['apps'] as const,
+  app: (appId: string) => ['apps', appId] as const,
+  appTemplates: ['app-templates'] as const,
+  appPreview: (appId: string, version: number) => ['apps', appId, 'preview', version] as const,
 };
 
 export function useMe() {
@@ -668,6 +683,122 @@ export function useRetryReportRun() {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['reports', 'runs'] });
       void queryClient.invalidateQueries({ queryKey: keys.reportSchedules });
+    },
+  });
+}
+
+// ---------------------------------------------------------------- P3 应用平台
+
+export function useApps() {
+  return useQuery({
+    queryKey: keys.apps,
+    queryFn: ({ signal }) => apiGet<AppView[]>('/api/v1/apps', signal),
+  });
+}
+
+export function useAppTemplates() {
+  return useQuery({
+    queryKey: keys.appTemplates,
+    queryFn: ({ signal }) => apiGet<AppTemplateView[]>('/api/v1/app-templates', signal),
+    staleTime: 300_000,
+  });
+}
+
+export function useApp(appId: string | undefined) {
+  return useQuery({
+    queryKey: keys.app(appId ?? ''),
+    queryFn: ({ signal }) => apiGet<AppDetailView>(`/api/v1/apps/${appId}`, signal),
+    enabled: Boolean(appId),
+  });
+}
+
+export function useAppPreview(appId: string | undefined, version: number | null) {
+  return useQuery({
+    queryKey: keys.appPreview(appId ?? '', version ?? 0),
+    queryFn: ({ signal }) =>
+      apiGet<AppPreviewView>(`/api/v1/apps/${appId}/versions/${version}/preview`, signal),
+    enabled: Boolean(appId && version),
+  });
+}
+
+export function useCreateApp() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (request: CreateAppRequest) => apiPost<AppDetailView>('/api/v1/apps', request),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: keys.apps });
+      void queryClient.invalidateQueries({ queryKey: keys.auditLogs });
+    },
+  });
+}
+
+export function useCreateAppVersion(appId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (changelog?: string) =>
+      apiPost<AppVersionView>(`/api/v1/apps/${appId}/versions`, { changelog }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: keys.app(appId) });
+      void queryClient.invalidateQueries({ queryKey: keys.apps });
+      void queryClient.invalidateQueries({ queryKey: keys.auditLogs });
+    },
+  });
+}
+
+export function useValidateAppVersion(appId: string) {
+  return useMutation({
+    mutationFn: (version: number) =>
+      apiPost<AppValidationView>(`/api/v1/apps/${appId}/versions/${version}:validate`),
+  });
+}
+
+export function usePublishAppVersion(appId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (version: number) =>
+      apiPost<AppVersionView>(`/api/v1/apps/${appId}/versions/${version}:publish`),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: keys.app(appId) });
+      void queryClient.invalidateQueries({ queryKey: keys.apps });
+      void queryClient.invalidateQueries({ queryKey: keys.auditLogs });
+    },
+  });
+}
+
+export function useDeployApp(appId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (request: DeployAppRequest) =>
+      apiPost<AppDeploymentView>(`/api/v1/apps/${appId}/deployments`, request),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: keys.app(appId) });
+      void queryClient.invalidateQueries({ queryKey: keys.apps });
+      void queryClient.invalidateQueries({ queryKey: keys.auditLogs });
+    },
+  });
+}
+
+export function useRollbackDeployment(appId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (deploymentId: string) =>
+      apiPost<AppDeploymentView>(`/api/v1/deployments/${deploymentId}:rollback`),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: keys.app(appId) });
+      void queryClient.invalidateQueries({ queryKey: keys.apps });
+      void queryClient.invalidateQueries({ queryKey: keys.auditLogs });
+    },
+  });
+}
+
+export function useUpdateAppAccess(appId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (request: UpdateAppAccessPolicyRequest) =>
+      apiPut<AppAccessPolicyView>(`/api/v1/apps/${appId}/access`, request),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: keys.app(appId) });
+      void queryClient.invalidateQueries({ queryKey: keys.auditLogs });
     },
   });
 }
