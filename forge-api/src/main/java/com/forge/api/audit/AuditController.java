@@ -1,5 +1,6 @@
 package com.forge.api.audit;
 
+import com.forge.api.auth.AdminRoles;
 import com.forge.common.tenant.TenantContextHolder;
 import com.forge.contracts.audit.AuditLogView;
 import com.forge.contracts.common.PageResponse;
@@ -30,6 +31,7 @@ public class AuditController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) OffsetDateTime to,
             @RequestParam(defaultValue = "20") int pageSize,
             @RequestParam(required = false) String pageToken) {
+        AdminRoles.requireAuditReader(TenantContextHolder.require());
         return auditService.query(TenantContextHolder.require().tenantId(), action, actorId, resourceType,
                 from, to, pageSize, pageToken);
     }

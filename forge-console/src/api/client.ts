@@ -1,9 +1,47 @@
-import { getDevIdentity } from '@/lib/devIdentity';
 import { createId } from '@/lib/id';
 import type { ApiFieldError } from './types';
 
 const API_BASE = (import.meta.env.VITE_FORGE_API_BASE || '').replace(/\/$/, '');
 const CHANNEL_BASE = (import.meta.env.VITE_FORGE_CHANNEL_BASE || '').replace(/\/$/, '');
+const CSRF_COOKIE = 'forge_csrf';
+const CSRF_HEADER = 'X-CSRF-Token';
+
+/** 会话 Cookie 由后端 HttpOnly 下发；CSRF 使用可读 Cookie + 请求头双提交。 */
+export function readCookie(name: string): string | null {
+  if (typeof document === 'undefined') {
+    return null;
+  }
+  const prefix = `${name}=`;
+  const matched = document.cookie
+    .split(';')
+    .map((item) => item.trim())
+    .find((item) => item.startsWith(prefix));
+  return matched ? decodeURIComponent(matched.slice(prefix.length)) : null;
+}
+
+/** 认证接口（登录/配置/OIDC）不触发 401 跳转，避免登录页自身被重定向。 */
+function shouldNotifyUnauthorized(path: string): boolean {
+  return !path.startsWith('/api/v1/auth/');
+}
+
+function notifyUnauthorized(path: string): void {
+  if (typeof window !== 'undefined' && shouldNotifyUnauthorized(path)) {
+    window.dispatchEvent(new CustomEvent('forge:unauthorized', { detail: { path } }));
+  }
+}
+
+export function buildSessionHeaders(method: string): Record<string, string> {
+  const headers: Record<string, string> = {
+    'X-Request-Id': `web-${createId()}`,
+  };
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(method.toUpperCase())) {
+    const csrf = readCookie(CSRF_COOKIE);
+    if (csrf) {
+      headers[CSRF_HEADER] = csrf;
+    }
+  }
+  return headers;
+}
 
 interface ProblemPayload {
   type?: string;
@@ -59,17 +97,6 @@ interface RequestOptions {
   serviceLabel?: string;
 }
 
-/** 开发态身份：后端 forge.auth.mode=dev 时从这三个请求头解析租户与角色。 */
-export function buildDevHeaders(): Record<string, string> {
-  const identity = getDevIdentity();
-  return {
-    'X-Forge-Tenant': identity.tenantId,
-    'X-Forge-User': identity.userId,
-    'X-Forge-Roles': identity.roles,
-    'X-Request-Id': `web-${createId()}`,
-  };
-}
-
 async function toApiError(response: Response): Promise<ApiError> {
   let payload: ProblemPayload | null = null;
   try {
@@ -92,17 +119,19 @@ async function toApiError(response: Response): Promise<ApiError> {
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const base = options.base === 'channel' ? CHANNEL_BASE : API_BASE;
   const url = `${base}${path}`;
+  const method = options.method ?? 'GET';
   const headers: Record<string, string> = {
     Accept: 'application/json',
-    ...buildDevHeaders(),
+    ...buildSessionHeaders(method),
     ...(options.body === undefined ? {} : { 'Content-Type': 'application/json' }),
   };
 
   let response: Response;
   try {
     response = await fetch(url, {
-      method: options.method ?? 'GET',
+      method,
       headers,
+      credentials: 'same-origin',
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
       signal: options.signal,
     });
@@ -121,6 +150,9 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   }
 
   if (!response.ok) {
+    if (response.status === 401) {
+      notifyUnauthorized(path);
+    }
     throw await toApiError(response);
   }
   if (response.status === 204) {
@@ -157,10 +189,14 @@ export function apiPostForm<T>(path: string, form: FormData): Promise<T> {
   const url = `${API_BASE}${path}`;
   return fetch(url, {
     method: 'POST',
-    headers: buildDevHeaders(),
+    headers: buildSessionHeaders('POST'),
+    credentials: 'same-origin',
     body: form,
   }).then(async (response) => {
     if (!response.ok) {
+      if (response.status === 401) {
+        notifyUnauthorized(path);
+      }
       throw await toApiError(response);
     }
     const text = await response.text();
@@ -178,7 +214,10 @@ export async function apiDownload(path: string): Promise<DownloadedFile> {
   const url = `${API_BASE}${path}`;
   let response: Response;
   try {
-    response = await fetch(url, { headers: buildDevHeaders() });
+    response = await fetch(url, {
+      headers: buildSessionHeaders('GET'),
+      credentials: 'same-origin',
+    });
   } catch {
     throw new ApiError({
       status: 0,
@@ -189,6 +228,9 @@ export async function apiDownload(path: string): Promise<DownloadedFile> {
     });
   }
   if (!response.ok) {
+    if (response.status === 401) {
+      notifyUnauthorized(path);
+    }
     throw await toApiError(response);
   }
   const disposition = response.headers.get('Content-Disposition') ?? '';
@@ -271,10 +313,11 @@ export async function apiStream(
     response = await fetch(url, {
       method: 'POST',
       headers: {
-        ...buildDevHeaders(),
+        ...buildSessionHeaders('POST'),
         Accept: 'text/event-stream',
         'Content-Type': 'application/json',
       },
+      credentials: 'same-origin',
       body: JSON.stringify(body),
       signal,
     });
@@ -291,6 +334,9 @@ export async function apiStream(
     });
   }
   if (!response.ok) {
+    if (response.status === 401) {
+      notifyUnauthorized(path);
+    }
     throw await toApiError(response);
   }
   if (!response.body) {

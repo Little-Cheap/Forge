@@ -25,11 +25,13 @@ import type {
   AgentTemplateView,
   AgentView,
   ApprovalView,
+  AuthConfigView,
   CreateAgentBatchRequest,
   CreateAgentRequest,
   CreateMcpServerRequest,
   CreateRunRequest,
   CreateTeamRequest,
+  LocalLoginRequest,
   McpServerView,
   McpToolView,
   ToolPolicyView,
@@ -104,6 +106,7 @@ export interface ToolInvocationQuery {
 
 const keys = {
   me: ['me'] as const,
+  authConfig: ['auth-config'] as const,
   tenant: (id: string) => ['tenant', id] as const,
   featureFlags: ['feature-flags'] as const,
   auditLogs: ['audit-logs'] as const,
@@ -152,6 +155,37 @@ export function useMe() {
     queryKey: keys.me,
     queryFn: ({ signal }) => apiGet<MeResponse>('/api/v1/me', signal),
     staleTime: 60_000,
+    retry: false,
+  });
+}
+
+export function useAuthConfig() {
+  return useQuery({
+    queryKey: keys.authConfig,
+    queryFn: ({ signal }) => apiGet<AuthConfigView>('/api/v1/auth/config', signal),
+    staleTime: 5 * 60_000,
+  });
+}
+
+export function useLocalLogin() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (request: LocalLoginRequest) =>
+      apiPost<MeResponse>('/api/v1/auth/local/login', request),
+    onSuccess: (me) => {
+      queryClient.setQueryData(keys.me, me);
+      void queryClient.invalidateQueries();
+    },
+  });
+}
+
+export function useLogout() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => apiPost<void>('/api/v1/auth/logout'),
+    onSuccess: () => {
+      queryClient.clear();
+    },
   });
 }
 

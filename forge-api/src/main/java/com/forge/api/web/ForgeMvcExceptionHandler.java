@@ -1,9 +1,12 @@
 package com.forge.api.web;
 
+import com.forge.api.auth.AuthAuditService;
 import com.forge.common.error.ApiFieldError;
 import com.forge.common.error.ErrorCodes;
 import com.forge.common.error.ForgeException;
 import com.forge.common.error.ForgeProblems;
+import com.forge.common.tenant.TenantContext;
+import com.forge.common.tenant.TenantContextHolder;
 import com.forge.common.web.RequestContextHolder;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
@@ -25,9 +28,21 @@ public class ForgeMvcExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(ForgeMvcExceptionHandler.class);
 
+    private final AuthAuditService authAuditService;
+
+    public ForgeMvcExceptionHandler(AuthAuditService authAuditService) {
+        this.authAuditService = authAuditService;
+    }
+
     @ExceptionHandler(ForgeException.class)
     public ResponseEntity<ProblemDetail> handleForge(ForgeException ex, HttpServletRequest request) {
         log.warn("请求失败 code={} path={} message={}", ex.getCode(), request.getRequestURI(), ex.getMessage());
+        if (ex.getStatus() == HttpStatus.FORBIDDEN) {
+            TenantContext context = TenantContextHolder.current();
+            if (context != null) {
+                authAuditService.denied(context, request.getRequestURI(), ex.getCode());
+            }
+        }
         return ResponseEntity.status(ex.getStatus())
                 .body(ForgeProblems.of(ex, request.getRequestURI(), RequestContextHolder.traceId()));
     }

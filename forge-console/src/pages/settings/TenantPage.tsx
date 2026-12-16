@@ -1,12 +1,10 @@
 import { useEffect, useState } from 'react';
-import { EditOutlined, ReloadOutlined, UserSwitchOutlined } from '@ant-design/icons';
+import { EditOutlined, ReloadOutlined } from '@ant-design/icons';
 import { App, Button, Card, Descriptions, Form, Input, Modal, Select, Space, Tag, Tooltip } from 'antd';
 import { describeApiError } from '@/api/client';
 import { useMe, useTenant, useUpdateTenant } from '@/api/queries';
-import { DevIdentityModal } from '@/components/DevIdentityModal';
 import { PageHeader } from '@/components/PageHeader';
 import { ErrorState, LoadingBlock } from '@/components/StateBlocks';
-import { useDevIdentity } from '@/lib/devIdentity';
 import { formatDateTime, shortId } from '@/lib/format';
 import { roleLabel, tenantStatusLabel } from '@/lib/labels';
 
@@ -20,12 +18,13 @@ export function TenantPage() {
   const meQuery = useMe();
   const tenantQuery = useTenant(meQuery.data?.tenantId);
   const updateTenant = useUpdateTenant();
-  const identity = useDevIdentity();
   const [editOpen, setEditOpen] = useState(false);
-  const [identityOpen, setIdentityOpen] = useState(false);
   const [form] = Form.useForm<EditFormValues>();
 
   const tenant = tenantQuery.data;
+  const canEdit = Boolean(
+    meQuery.data?.roles.includes('tenant_owner') || meQuery.data?.roles.includes('tenant_admin'),
+  );
 
   useEffect(() => {
     if (editOpen && tenant) {
@@ -54,7 +53,7 @@ export function TenantPage() {
     <div>
       <PageHeader
         title="租户信息"
-        description="展示当前租户与 dev 身份；允许修改的字段与后端一致，仅名称与启用/停用。所有写操作会落审计。"
+        description="展示当前登录身份与租户；仅租户所有者/管理员可修改名称与启停状态，所有写操作落审计。"
         actions={
           <Space wrap>
             <Tooltip title="重新拉取 /api/v1/me 与租户详情">
@@ -72,7 +71,7 @@ export function TenantPage() {
             <Button
               type="primary"
               icon={<EditOutlined />}
-              disabled={!tenant}
+              disabled={!tenant || !canEdit}
               onClick={() => setEditOpen(true)}
             >
               编辑租户
@@ -89,12 +88,22 @@ export function TenantPage() {
           <Card
             className="surface-card"
             title="当前身份"
-            extra={<Tag color="purple">{meQuery.data.authMode}</Tag>}
+            extra={<Tag color="blue">{meQuery.data.authMode}</Tag>}
           >
             <Descriptions
               size="small"
               column={1}
               items={[
+                {
+                  key: 'user',
+                  label: '用户',
+                  children: meQuery.data.displayName ?? meQuery.data.userId,
+                },
+                {
+                  key: 'email',
+                  label: '邮箱',
+                  children: meQuery.data.email ?? <span className="muted">未提供</span>,
+                },
                 {
                   key: 'userId',
                   label: '用户 ID',
@@ -114,18 +123,9 @@ export function TenantPage() {
                   ),
                 },
                 {
-                  key: 'scopes',
-                  label: '权限范围',
-                  children:
-                    meQuery.data.scopes.length > 0 ? (
-                      <Space size={6} wrap>
-                        {meQuery.data.scopes.map((scope) => (
-                          <Tag key={scope}>{scope}</Tag>
-                        ))}
-                      </Space>
-                    ) : (
-                      <span className="muted">未返回 scopes</span>
-                    ),
+                  key: 'authMethod',
+                  label: '登录方式',
+                  children: meQuery.data.authMethod === 'oidc' ? '企业 SSO' : '本地账号',
                 },
                 { key: 'env', label: '环境', children: <Tag>{meQuery.data.env}</Tag> },
                 {
@@ -135,14 +135,8 @@ export function TenantPage() {
                 },
               ]}
             />
-            <div className="header-preview">
-              <div className="header-preview-title">当前请求头</div>
-              <code>X-Forge-Tenant: {identity.tenantId}</code>
-              <code>X-Forge-User: {identity.userId}</code>
-              <code>X-Forge-Roles: {identity.roles}</code>
-              <Button size="small" icon={<UserSwitchOutlined />} onClick={() => setIdentityOpen(true)}>
-                修改开发身份
-              </Button>
+            <div className="card-foot-note">
+              会话由 HttpOnly Cookie 承载，浏览器脚本无法读取；跨租户访问由后端 RLS 与角色校验拒绝。
             </div>
           </Card>
 
@@ -193,18 +187,18 @@ export function TenantPage() {
         </div>
       ) : null}
 
-      <Card className="surface-card mt16" title="联调说明">
+      <Card className="surface-card mt16" title="鉴权说明">
         <ul className="plain-list">
           <li>
-            本地默认身份来自 <code>forge-api</code> 的种子数据，可通过顶部「开发身份」或上方按钮切换
-            <code> X-Forge-Tenant / X-Forge-User / X-Forge-Roles</code>。
+            登录成功后由 <code>forge-api</code> 下发 HttpOnly + SameSite=Lax 会话 Cookie；前端不再持有或发送
+            <code> X-Forge-* </code>身份头。
           </li>
           <li>
-            P0 后端未启用 Spring Security，dev 模式下这三个请求头即为身份来源；生产必须切换 JWT + RBAC。
+            当前租户由登录会话决定，切换租户需要重新登录；跨租户资源统一返回 404，越权操作返回 403。
           </li>
           <li>
             当前页面真实调用 <code>GET /api/v1/me</code>、<code>GET /api/v1/tenants/{'{id}'}</code> 与
-            <code> PATCH /api/v1/tenants/{'{id}'}</code>；不展示模拟租户。
+            <code> PATCH /api/v1/tenants/{'{id}'}</code>；写操作需要租户所有者或管理员角色。
           </li>
         </ul>
       </Card>
@@ -239,8 +233,6 @@ export function TenantPage() {
           </Form.Item>
         </Form>
       </Modal>
-
-      <DevIdentityModal open={identityOpen} onClose={() => setIdentityOpen(false)} />
     </div>
   );
 }

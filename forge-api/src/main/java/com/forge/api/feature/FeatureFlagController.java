@@ -1,6 +1,8 @@
 package com.forge.api.feature;
 
+import com.forge.api.auth.AdminRoles;
 import com.forge.common.audit.Audited;
+import com.forge.common.tenant.TenantContextHolder;
 import com.forge.contracts.feature.FeatureFlagView;
 import com.forge.contracts.feature.UpsertFeatureFlagRequest;
 import jakarta.validation.Valid;
@@ -27,11 +29,13 @@ public class FeatureFlagController {
 
     @GetMapping
     public List<FeatureFlagView> list() {
+        AdminRoles.requireTenantAdmin(TenantContextHolder.require());
         return featureFlagService.list();
     }
 
     @GetMapping("/{key}")
     public FeatureFlagView get(@PathVariable String key) {
+        AdminRoles.requireTenantAdmin(TenantContextHolder.require());
         return featureFlagService.get(key);
     }
 
@@ -39,12 +43,14 @@ public class FeatureFlagController {
     @Audited(action = "feature.flag.update", resourceType = "feature_flag", resourceIdArg = 0)
     public FeatureFlagView upsert(@PathVariable String key,
                                   @Valid @RequestBody UpsertFeatureFlagRequest request) {
+        AdminRoles.requireTenantAdmin(TenantContextHolder.require());
         return featureFlagService.upsert(key, request);
     }
 
     @DeleteMapping("/{key}")
     @Audited(action = "feature.flag.delete", resourceType = "feature_flag", resourceIdArg = 0)
     public ResponseEntity<Void> delete(@PathVariable String key) {
+        AdminRoles.requireTenantAdmin(TenantContextHolder.require());
         featureFlagService.delete(key);
         return ResponseEntity.noContent().build();
     }

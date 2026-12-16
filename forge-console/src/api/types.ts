@@ -3,10 +3,28 @@ export interface MeResponse {
   tenantCode: string;
   tenantName: string;
   userId: string;
+  displayName: string | null;
+  email: string | null;
   roles: string[];
   scopes: string[];
   env: string;
   authMode: string;
+  authMethod: string | null;
+}
+
+export interface AuthConfigView {
+  env: string;
+  mode: string;
+  localLoginEnabled: boolean;
+  oidcEnabled: boolean;
+  oidcDisplayName: string;
+  defaultTenantCode: string;
+}
+
+export interface LocalLoginRequest {
+  tenantCode: string;
+  email: string;
+  password: string;
 }
 
 export interface TenantView {

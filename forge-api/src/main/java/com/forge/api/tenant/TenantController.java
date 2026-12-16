@@ -1,6 +1,8 @@
 package com.forge.api.tenant;
 
+import com.forge.api.auth.AdminRoles;
 import com.forge.common.audit.Audited;
+import com.forge.common.tenant.TenantContextHolder;
 import com.forge.contracts.tenant.TenantView;
 import com.forge.contracts.tenant.UpdateTenantRequest;
 import jakarta.validation.Valid;
@@ -39,6 +41,7 @@ public class TenantController {
     @PatchMapping("/{id}")
     @Audited(action = "tenant.update", resourceType = "tenant")
     public TenantView update(@PathVariable UUID id, @Valid @RequestBody UpdateTenantRequest request) {
+        AdminRoles.requireTenantAdmin(TenantContextHolder.require());
         return tenantService.update(id, request);
     }
 }

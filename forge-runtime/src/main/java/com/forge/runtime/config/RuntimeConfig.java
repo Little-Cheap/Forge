@@ -1,13 +1,19 @@
 package com.forge.runtime.config;
 
+import com.forge.common.auth.SessionAuthWebFilter;
+import com.forge.common.auth.SessionTokenService;
 import com.forge.common.config.ForgeProperties;
 import com.forge.common.mcp.McpProtocolClient;
-import com.forge.common.tenant.DevTenantContextResolver;
-import com.forge.common.tenant.TenantContextWebFilter;
+import com.forge.common.tenant.TenantContext;
 import com.forge.common.web.ForgeWebFluxExceptionHandler;
+import com.forge.common.web.RequestContextHolder;
 import com.forge.common.web.RequestContextWebFilter;
+import com.forge.runtime.audit.AuditActor;
+import com.forge.runtime.audit.AuditClient;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Duration;
+import java.util.Map;
+import java.util.Set;
 import javax.sql.DataSource;
 import org.apache.ibatis.plugin.Interceptor;
 import org.mybatis.spring.annotation.MapperScan;
@@ -35,10 +41,20 @@ public class RuntimeConfig {
     }
 
     @Bean
+    public SessionTokenService sessionTokenService(ForgeProperties properties) {
+        return new SessionTokenService(properties.auth().sessionSigningKey(),
+                properties.auth().sessionIssuer(), properties.auth().sessionAudience(),
+                properties.auth().sessionTtlMinutes());
+    }
+
+    @Bean
     @Order(-190)
-    public WebFilter tenantContextWebFilter(ForgeProperties properties) {
-        boolean devMode = properties.auth().mode() == ForgeProperties.Auth.Mode.dev;
-        return new TenantContextWebFilter(new DevTenantContextResolver(properties), devMode);
+    public WebFilter sessionAuthWebFilter(ObjectMapper objectMapper,
+                                          SessionTokenService tokenService, AuditClient auditClient) {
+        return new SessionAuthWebFilter(tokenService, objectMapper, Set.of("/internal/"),
+                (TenantContext context, String path) -> auditClient.record(
+                        new AuditActor(context, RequestContextHolder.requestId(), context.traceId()),
+                        "authz.denied", "request", path, "denied", "FORBIDDEN", Map.of("path", path)));
     }
 
     @Bean

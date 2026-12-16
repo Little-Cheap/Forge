@@ -58,17 +58,87 @@ public record ForgeProperties(
         Mcp mcp) {
 
     /**
-     * dev 模式用请求头模拟身份，只允许本地环境；生产误配时启动直接失败。
+     * dev 模式仅供模型网关等内部服务本地联调时使用，只允许本地环境；生产误配时启动直接失败。
      */
     @AssertTrue(message = "forge.auth.mode=dev 只允许在 forge.env=local 时使用")
     public boolean isDevAuthAllowed() {
         return auth == null || auth.mode() != Auth.Mode.dev || "local".equals(env);
     }
 
-    public record Auth(@DefaultValue("dev") @NotNull Mode mode) {
+    /** 账号密码登录只允许本地环境，生产必须关闭，避免绕过企业 IdP。 */
+    @AssertTrue(message = "forge.auth.local-login-enabled 只允许在 forge.env=local 时开启")
+    public boolean isLocalLoginAllowed() {
+        return auth == null || !auth.localLoginEnabled() || "local".equals(env);
+    }
+
+    /** 非本地环境必须使用 OIDC，禁止退回本地密码或开发头身份。 */
+    @AssertTrue(message = "forge.env 非 local 时 forge.auth.mode 必须为 oidc")
+    public boolean isNonLocalModeValid() {
+        return auth == null || "local".equals(env) || auth.mode() == Auth.Mode.oidc;
+    }
+
+    /** 非本地环境必须显式提供会话签名密钥，禁止使用仓库内默认值。 */
+    @AssertTrue(message = "forge.env 非 local 时必须配置 forge.auth.session-signing-key")
+    public boolean isSessionSigningKeyConfigured() {
+        return auth == null || "local".equals(env)
+                || (auth.sessionSigningKey() != null && !auth.sessionSigningKey().isBlank());
+    }
+
+    /** 开启 OIDC 时必须提供 issuer 与 client-id。 */
+    @AssertTrue(message = "开启 OIDC 时必须配置 forge.auth.oidc.issuer 与 client-id")
+    public boolean isOidcConfigured() {
+        if (auth == null || auth.oidc() == null || !auth.oidc().enabled()) {
+            return true;
+        }
+        return notBlank(auth.oidc().issuer()) && notBlank(auth.oidc().clientId());
+    }
+
+    private static boolean notBlank(String value) {
+        return value != null && !value.isBlank();
+    }
+
+    /**
+     * 认证配置。
+     *
+     * <p>会话使用 HttpOnly Cookie 承载自签 JWT（HS256），issuer/audience/过期时间由各服务本地校验；
+     * OIDC 仅用于换取身份，兑换成功后统一收敛为平台会话。
+     */
+    public record Auth(
+            @DefaultValue("dev") @NotNull Mode mode,
+            @DefaultValue("true") boolean localLoginEnabled,
+            @DefaultValue("forge") @NotBlank String sessionIssuer,
+            @DefaultValue("forge-platform") @NotBlank String sessionAudience,
+            @DefaultValue("") String sessionSigningKey,
+            @DefaultValue("480") int sessionTtlMinutes,
+            @DefaultValue("false") boolean cookieSecure,
+            @DefaultValue @NotNull @Valid Oidc oidc) {
+
+        /** 兼容旧测试与仅关心 mode 的构造调用。 */
+        public Auth(Mode mode) {
+            this(mode, true, "forge", "forge-platform", "", 480, false, Oidc.disabled());
+        }
+
         public enum Mode {
             dev,
-            jwt
+            local,
+            oidc
+        }
+    }
+
+    /** OIDC 授权码 + PKCE 配置；issuer 可指向 Keycloak / 企业 IdP。 */
+    public record Oidc(
+            @DefaultValue("false") boolean enabled,
+            @DefaultValue("") String issuer,
+            @DefaultValue("") String clientId,
+            @DefaultValue("") String clientSecret,
+            @DefaultValue("http://localhost:8081/api/v1/auth/oidc/callback") String redirectUri,
+            @DefaultValue("openid profile email") String scopes,
+            @DefaultValue("false") boolean jitProvision,
+            @DefaultValue("http://localhost:5173") String consoleBaseUrl) {
+
+        public static Oidc disabled() {
+            return new Oidc(false, "", "", "", "http://localhost:8081/api/v1/auth/oidc/callback",
+                    "openid profile email", false, "http://localhost:5173");
         }
     }
 

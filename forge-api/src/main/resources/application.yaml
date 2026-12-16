@@ -35,7 +35,22 @@ forge:
   env: ${FORGE_ENV:local}
   service: forge-api
   auth:
-    mode: ${FORGE_AUTH_MODE:dev}
+    mode: ${FORGE_AUTH_MODE:local}
+    local-login-enabled: ${FORGE_LOCAL_LOGIN_ENABLED:true}
+    session-issuer: ${FORGE_SESSION_ISSUER:forge}
+    session-audience: ${FORGE_SESSION_AUDIENCE:forge-platform}
+    session-signing-key: ${FORGE_SESSION_SIGNING_KEY:}
+    session-ttl-minutes: ${FORGE_SESSION_TTL_MINUTES:480}
+    cookie-secure: ${FORGE_AUTH_COOKIE_SECURE:false}
+    oidc:
+      enabled: ${FORGE_OIDC_ENABLED:false}
+      issuer: ${FORGE_OIDC_ISSUER:}
+      client-id: ${FORGE_OIDC_CLIENT_ID:}
+      client-secret: ${FORGE_OIDC_CLIENT_SECRET:}
+      redirect-uri: ${FORGE_OIDC_REDIRECT_URI:http://localhost:8081/api/v1/auth/oidc/callback}
+      scopes: ${FORGE_OIDC_SCOPES:openid profile email}
+      jit-provision: ${FORGE_OIDC_JIT_PROVISION:false}
+      console-base-url: ${FORGE_CONSOLE_BASE_URL:http://localhost:5173}
   tenancy:
     default-tenant-id: ${FORGE_DEFAULT_TENANT_ID:018f0000-0000-7000-8000-000000000001}
     default-user-id: ${FORGE_DEFAULT_USER_ID:018f0000-0000-7000-8000-000000000101}

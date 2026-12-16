@@ -42,7 +42,13 @@ forge:
   env: ${FORGE_ENV:local}
   service: forge-runtime
   auth:
-    mode: ${FORGE_AUTH_MODE:dev}
+    mode: ${FORGE_AUTH_MODE:local}
+    local-login-enabled: ${FORGE_LOCAL_LOGIN_ENABLED:false}
+    session-issuer: ${FORGE_SESSION_ISSUER:forge}
+    session-audience: ${FORGE_SESSION_AUDIENCE:forge-platform}
+    session-signing-key: ${FORGE_SESSION_SIGNING_KEY:}
+    session-ttl-minutes: ${FORGE_SESSION_TTL_MINUTES:480}
+    cookie-secure: ${FORGE_AUTH_COOKIE_SECURE:false}
   tenancy:
     default-tenant-id: ${FORGE_DEFAULT_TENANT_ID:018f0000-0000-7000-8000-000000000001}
     default-user-id: ${FORGE_DEFAULT_USER_ID:018f0000-0000-7000-8000-000000000101}
