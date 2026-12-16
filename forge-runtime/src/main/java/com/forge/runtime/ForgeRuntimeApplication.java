@@ -3,6 +3,7 @@ package com.forge.runtime;
 import com.forge.common.config.ForgeProperties;
 import com.forge.runtime.config.AskProperties;
 import com.forge.runtime.config.AuditClientProperties;
+import com.forge.runtime.config.ChannelGatewayProperties;
 import com.forge.runtime.config.KnowledgeProperties;
 import com.forge.runtime.config.MemberDirectoryProperties;
 import org.springframework.boot.SpringApplication;
@@ -12,7 +13,8 @@ import org.springframework.context.ConfigurableApplicationContext;
 
 @SpringBootApplication
 @EnableConfigurationProperties({ForgeProperties.class, KnowledgeProperties.class,
-        AskProperties.class, AuditClientProperties.class, MemberDirectoryProperties.class})
+        AskProperties.class, AuditClientProperties.class, MemberDirectoryProperties.class,
+        ChannelGatewayProperties.class})
 public class ForgeRuntimeApplication {
 
     public static void main(String[] args) {

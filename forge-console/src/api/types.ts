@@ -84,6 +84,81 @@ export interface ChannelHealth {
   checks: Record<string, string>;
 }
 
+export interface ChannelAppView {
+  accountKey: string;
+  name: string;
+  appId: string | null;
+  status: 'not_configured' | 'incomplete' | 'ready' | 'disabled' | 'error';
+  configured: boolean;
+  enabled: boolean;
+  appSecretConfigured: boolean;
+  encryptKeyConfigured: boolean;
+  verificationTokenConfigured: boolean;
+  appSecretMasked: string | null;
+  encryptKeyMasked: string | null;
+  verificationTokenMasked: string | null;
+  callbackUrl: string;
+  publicBaseUrl: string | null;
+  encryptionKeyReady: boolean;
+  autoBind: boolean;
+  unboundPolicy: 'guide' | 'public_only' | 'open';
+  groupAuthRequired: boolean;
+  allowedGroupIds: string[];
+  agentKey: string;
+  lastEventAt: string | null;
+  lastVerifiedAt: string | null;
+  lastError: string | null;
+  updatedAt: string | null;
+}
+
+export interface SaveChannelAppRequest {
+  name?: string;
+  appId: string;
+  appSecret?: string;
+  encryptKey?: string;
+  verificationToken?: string;
+  publicBaseUrl?: string;
+  autoBind?: boolean;
+  unboundPolicy?: 'guide' | 'public_only' | 'open';
+  groupAuthRequired?: boolean;
+  allowedGroupIds?: string[];
+  agentKey?: string;
+}
+
+export interface ChannelStatusCheck {
+  key: string;
+  label: string;
+  status: 'pass' | 'fail' | 'unknown';
+  detail: string;
+}
+
+export interface ChannelStatusView {
+  status: string;
+  configured: boolean;
+  enabled: boolean;
+  callbackUrl: string;
+  lastEventAt: string | null;
+  lastVerifiedAt: string | null;
+  lastError: string | null;
+  checks: ChannelStatusCheck[];
+}
+
+export interface ChannelTestSendRequest {
+  openId?: string;
+  chatId?: string;
+  text?: string;
+}
+
+export interface ChannelTestSendResult {
+  sent: boolean;
+  receiveIdType: string;
+  providerMessageId: string | null;
+  latencyMs: number;
+  code: string | null;
+  detail: string | null;
+  sentAt: string;
+}
+
 export interface ApiFieldError {
   field?: string;
   message?: string;

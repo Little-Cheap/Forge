@@ -24,11 +24,25 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'tenant.update': '更新租户信息',
   'feature.flag.update': '更新功能开关',
   'feature.flag.delete': '删除功能开关',
+  'channel.account.update': '更新渠道配置',
+  'channel.account.selfcheck': '渠道连接自检',
+  'channel.account.test': '渠道测试发送',
+  'channel.identity.bind': '绑定渠道身份',
+  'channel.identity.retry': '重试渠道身份绑定',
+  'channel.card.action': '渠道卡片操作',
+  'channel.message.received': '接收渠道消息',
+  'channel.message.send_failed': '渠道消息发送失败',
+  'channel.url.verify': '渠道回调校验',
 };
 
 export const AUDIT_RESOURCE_LABELS: Record<string, string> = {
   tenant: '租户',
   feature_flag: '功能开关',
+  channel_account: '渠道配置',
+  channel_identity: '渠道身份',
+  channel_group: '渠道群',
+  feishu_event: '飞书事件',
+  feishu_message: '飞书消息',
 };
 
 export const TICKET_STATUS_LABELS: Record<string, string> = {
@@ -72,6 +86,46 @@ export const TICKET_SOURCE_LABELS: Record<string, string> = {
   feishu_group: '飞书群聊',
   manual: '手工创建',
 };
+
+export const CHANNEL_STATUS_LABELS: Record<string, string> = {
+  not_configured: '未配置',
+  incomplete: '配置不完整',
+  ready: '已就绪',
+  disabled: '已停用',
+  error: '自检异常',
+};
+
+export const CHANNEL_STATUS_COLORS: Record<string, string> = {
+  not_configured: 'default',
+  incomplete: 'gold',
+  ready: 'green',
+  disabled: 'red',
+  error: 'volcano',
+};
+
+export const CHANNEL_CHECK_STATUS_LABELS: Record<string, string> = {
+  pass: '通过',
+  fail: '失败',
+  unknown: '未检查',
+};
+
+export const UNBOUND_POLICY_LABELS: Record<string, string> = {
+  guide: '引导绑定（推荐）',
+  public_only: '仅公共知识（需先绑定）',
+  open: '开放提问（仅演示）',
+};
+
+export function channelStatusLabel(status?: string | null): string {
+  return status ? (CHANNEL_STATUS_LABELS[status] ?? status) : '—';
+}
+
+export function channelStatusColor(status?: string | null): string {
+  return status ? (CHANNEL_STATUS_COLORS[status] ?? 'default') : 'default';
+}
+
+export function unboundPolicyLabel(policy?: string | null): string {
+  return policy ? (UNBOUND_POLICY_LABELS[policy] ?? policy) : '—';
+}
 
 export const TICKET_EVENT_LABELS: Record<string, string> = {
   created: '创建工单',

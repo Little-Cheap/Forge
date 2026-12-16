@@ -33,10 +33,13 @@ public class TicketController {
 
     private final TicketService ticketService;
     private final AuditClient auditClient;
+    private final TicketChannelNotifier channelNotifier;
 
-    public TicketController(TicketService ticketService, AuditClient auditClient) {
+    public TicketController(TicketService ticketService, AuditClient auditClient,
+                            TicketChannelNotifier channelNotifier) {
         this.ticketService = ticketService;
         this.auditClient = auditClient;
+        this.channelNotifier = channelNotifier;
     }
 
     @PostMapping
@@ -49,6 +52,9 @@ public class TicketController {
                             Map.of("ticketNo", ticket.ticketNo(), "type", ticket.type(),
                                     "priority", ticket.priority(), "source", ticket.source(),
                                     "hasSessionContext", ticket.sessionId() != null));
+                    channelNotifier.notifyTicket(actor.tenant(), "ticket.created",
+                            ticket.id() + ":created", ticket,
+                            String.valueOf(actor.tenant().userId()), ticket.requesterName(), null);
                     return ResponseEntity.status(HttpStatus.CREATED).body(ticket);
                 });
     }
@@ -98,6 +104,9 @@ public class TicketController {
                     auditClient.record(actor, "ticket.assign", "ticket", ticket.id(),
                             Map.of("assigneeId", request.assigneeId() == null ? "" : request.assigneeId().toString(),
                                     "status", ticket.status()));
+                    channelNotifier.notifyTicket(actor.tenant(), "ticket.assigned",
+                            ticket.id() + ":assigned:" + ticket.updatedAt(), ticket,
+                            String.valueOf(actor.tenant().userId()), ticket.requesterName(), null);
                     return ticket;
                 });
     }
@@ -111,6 +120,9 @@ public class TicketController {
                 .map(ticket -> {
                     auditClient.record(actor, "ticket.status.change", "ticket", ticket.id(),
                             Map.of("status", ticket.status(), "reopenCount", ticket.reopenCount()));
+                    channelNotifier.notifyTicket(actor.tenant(), "ticket.status_changed",
+                            ticket.id() + ":status:" + ticket.status() + ":" + ticket.updatedAt(), ticket,
+                            String.valueOf(actor.tenant().userId()), ticket.requesterName(), null);
                     return ticket;
                 });
     }
@@ -124,6 +136,12 @@ public class TicketController {
                 .map(comment -> {
                     auditClient.record(actor, "ticket.comment.create", "ticket", id,
                             Map.of("visibility", comment.visibility(), "length", comment.body().length()));
+                    if ("public".equals(comment.visibility())) {
+                        TicketView ticket = ticketService.detail(actor.tenant(), id).ticket();
+                        channelNotifier.notifyTicket(actor.tenant(), "ticket.commented", comment.id(), ticket,
+                                String.valueOf(actor.tenant().userId()), comment.authorName(),
+                                comment.body());
+                    }
                     return ResponseEntity.status(HttpStatus.CREATED).body(comment);
                 });
     }

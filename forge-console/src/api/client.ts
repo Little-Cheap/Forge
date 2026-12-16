@@ -281,6 +281,24 @@ export function channelGet<T>(path: string, signal?: AbortSignal): Promise<T> {
   return request<T>(path, { base: 'channel', signal, serviceLabel: 'forge-channel-gateway' });
 }
 
+export function channelPut<T>(path: string, body: unknown): Promise<T> {
+  return request<T>(path, {
+    method: 'PUT',
+    body,
+    base: 'channel',
+    serviceLabel: 'forge-channel-gateway',
+  });
+}
+
+export function channelPost<T>(path: string, body?: unknown): Promise<T> {
+  return request<T>(path, {
+    method: 'POST',
+    body: body ?? {},
+    base: 'channel',
+    serviceLabel: 'forge-channel-gateway',
+  });
+}
+
 export function describeApiError(error: unknown): {
   title: string;
   detail: string;

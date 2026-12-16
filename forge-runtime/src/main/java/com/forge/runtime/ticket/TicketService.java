@@ -130,6 +130,82 @@ public class TicketService {
         return requireTicket(tenant, ticketId);
     }
 
+    /**
+     * 渠道转工单：来源为 feishu_dm / feishu_group，提交人由渠道身份映射确定。
+     * 群 ID、群名、消息 ID 与消息链接一并写入 session_context，便于坐席还原上下文。
+     */
+    public TicketView createFromChannel(TenantContext tenant, ChannelTicketRequest request) {
+        UUID userId = request.userId();
+        SessionContext session = null;
+        if (request.sessionId() != null && !request.sessionId().isBlank()) {
+            try {
+                session = loadSessionContext(tenant, request.sessionId(), userId);
+            } catch (ForgeException ex) {
+                // 群聊卡片可能被同群其他成员点击；会话不属于当前成员时丢弃会话上下文，
+                // 仅保留群 ID 与消息链接，避免跨成员读取会话内容。
+                session = null;
+            }
+        }
+        String title = request.title() == null || request.title().isBlank()
+                ? resolveTitle(new CreateTicketRequest(null, null, null, null, null, null, null), session)
+                : abbreviate(request.title().strip(), 200);
+        String type = request.type() == null ? "consult" : request.type();
+        String priority = request.priority() == null ? "P2" : request.priority();
+        String requesterName = memberClient.displayName(tenant, userId);
+        Instant now = Instant.now();
+        UUID ticketId = Uuid7.generate();
+        String ticketNo = ticketNo(ticketId);
+
+        Map<String, Object> context = new LinkedHashMap<>();
+        if (session != null) {
+            context.putAll(session.context());
+        }
+        context.put("channel", request.source());
+        context.put("chatId", blankToNull(request.chatId()) == null ? "" : request.chatId().strip());
+        context.put("chatName", blankToNull(request.chatName()) == null ? "" : request.chatName().strip());
+        context.put("messageId", blankToNull(request.messageId()) == null ? "" : request.messageId().strip());
+        context.put("messageLink",
+                blankToNull(request.messageLink()) == null ? "" : request.messageLink().strip());
+        context.put("capturedAt", OffsetDateTime.now(ZoneOffset.UTC).toString());
+        String contextJson = writeJson(context);
+        SessionContext sessionContext = session;
+
+        tenantJdbc.write(tenant, jdbc -> {
+            jdbc.update("""
+                    INSERT INTO rt.ticket
+                        (id, tenant_id, ticket_no, title, description, type, priority, status, source,
+                         requester_id, requester_name, session_id, session_context, tags,
+                         first_response_due_at, resolve_due_at, created_at, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?::jsonb, '[]'::jsonb, ?, ?, ?, ?)
+                    """,
+                    ticketId, tenant.tenantId(), ticketNo, title, blankToNull(request.description()),
+                    type, priority, request.source(), userId, requesterName,
+                    sessionContext == null ? null : sessionContext.sessionId(), contextJson,
+                    TicketSla.toOffset(TicketSla.firstResponseDue(now, priority)),
+                    TicketSla.toOffset(TicketSla.resolveDue(now, priority)),
+                    TicketSla.toOffset(now), TicketSla.toOffset(now));
+            jdbc.update("""
+                    INSERT INTO rt.ticket_event
+                        (id, tenant_id, ticket_id, type, actor_id, actor_name, from_status, to_status, detail)
+                    VALUES (?, ?, ?, 'created', ?, ?, NULL, 'pending', ?::jsonb)
+                    """, Uuid7.generate(), tenant.tenantId(), ticketId, userId, requesterName,
+                    writeJson(Map.of("type", type, "priority", priority, "source", request.source(),
+                            "chatId", context.get("chatId"), "messageId", context.get("messageId"))));
+            if (sessionContext != null) {
+                int updated = jdbc.update("""
+                        UPDATE rt.session
+                           SET ticket_id = ?, mode = 'human', updated_at = now()
+                         WHERE id = ? AND tenant_id = ? AND user_id = ? AND status = 'active'
+                        """, ticketId, sessionContext.sessionId(), tenant.tenantId(), userId);
+                if (updated == 0) {
+                    throw ForgeException.notFound(ErrorCodes.SESSION_NOT_FOUND, "会话不存在");
+                }
+            }
+            return null;
+        });
+        return requireTicket(tenant, ticketId);
+    }
+
     public PageResponse<TicketView> list(TenantContext tenant, String queue, String status, String priority,
                                          String type, String source, String assigneeId, String sort,
                                          int pageSize, String pageToken) {

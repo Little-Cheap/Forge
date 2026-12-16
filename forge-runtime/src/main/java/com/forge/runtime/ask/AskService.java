@@ -87,13 +87,15 @@ public class AskService {
         UUID sessionId = Uuid7.generate();
         String title = request.title() == null || request.title().isBlank()
                 ? "新会话" : request.title().strip();
+        String channel = request.channel() == null || request.channel().isBlank()
+                ? "web" : request.channel();
         tenantJdbc.write(tenant, jdbc -> {
             jdbc.update("""
                     INSERT INTO rt.session
                         (id, tenant_id, user_id, agent_id, agent_version_id, channel, title, status)
-                    VALUES (?, ?, ?, ?, ?, 'web', ?, 'active')
+                    VALUES (?, ?, ?, ?, ?, ?, ?, 'active')
                     """, sessionId, tenant.tenantId(), userId, properties.agentId(),
-                    properties.agentVersionId(), title);
+                    properties.agentVersionId(), channel, title);
             return null;
         });
         return getSession(tenant, sessionId.toString());

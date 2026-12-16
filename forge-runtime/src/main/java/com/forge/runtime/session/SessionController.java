@@ -70,7 +70,7 @@ public class SessionController {
     public Mono<ResponseEntity<AskSessionView>> create(@Valid @RequestBody(required = false) CreateSessionRequest request,
                                                        ServerWebExchange exchange) {
         AuditActor actor = AuditActor.of(exchange);
-        CreateSessionRequest effective = request == null ? new CreateSessionRequest(null) : request;
+        CreateSessionRequest effective = request == null ? new CreateSessionRequest(null, null) : request;
         return blocking(() -> askService.createSession(actor.tenant(), effective))
                 .map(view -> {
                     auditClient.record(actor, "ask.session.create", "session", view.id(),

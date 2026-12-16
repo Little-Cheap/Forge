@@ -1,11 +1,15 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { apiDelete, apiGet, apiPatch, apiPost, apiPostForm, apiPut, channelGet } from './client';
+import { apiDelete, apiGet, apiPatch, apiPost, apiPostForm, apiPut, channelGet, channelPost, channelPut } from './client';
 import type {
   AskMessageView,
   AskSessionView,
   AuditLogQuery,
   AuditLogView,
+  ChannelAppView,
   ChannelHealth,
+  ChannelStatusView,
+  ChannelTestSendRequest,
+  ChannelTestSendResult,
   AssignTicketRequest,
   CreateKnowledgeBaseRequest,
   CreateTicketCommentRequest,
@@ -19,6 +23,7 @@ import type {
   MemberView,
   MeResponse,
   PageResponse,
+  SaveChannelAppRequest,
   TenantView,
   TicketCommentView,
   TicketDetailView,
@@ -36,6 +41,8 @@ const keys = {
   auditLogs: ['audit-logs'] as const,
   auditLogPage: (query: AuditLogQuery) => ['audit-logs', query] as const,
   channelHealth: ['channel-health'] as const,
+  channelApp: ['channel-app', 'feishu'] as const,
+  channelStatus: ['channel-app', 'feishu', 'status'] as const,
   sessions: ['sessions'] as const,
   sessionMessages: (sessionId: string) => ['sessions', sessionId, 'messages'] as const,
   gatewayStatus: ['ask', 'gateway-status'] as const,
@@ -146,6 +153,52 @@ export function useChannelHealth() {
     queryFn: ({ signal }) => channelGet<ChannelHealth>('/channels/health', signal),
     refetchInterval: 30_000,
     retry: 0,
+  });
+}
+
+export function useChannelApp() {
+  return useQuery({
+    queryKey: keys.channelApp,
+    queryFn: ({ signal }) => channelGet<ChannelAppView>('/api/v1/channel-apps/feishu', signal),
+    retry: 0,
+  });
+}
+
+export function useChannelStatus() {
+  return useQuery({
+    queryKey: keys.channelStatus,
+    queryFn: ({ signal }) => channelGet<ChannelStatusView>('/api/v1/channel-apps/feishu/status', signal),
+    retry: 0,
+  });
+}
+
+export function useSaveChannelApp() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (request: SaveChannelAppRequest) =>
+      channelPut<ChannelAppView>('/api/v1/channel-apps/feishu', request),
+    onSuccess: (app) => {
+      queryClient.setQueryData(keys.channelApp, app);
+      void queryClient.invalidateQueries({ queryKey: keys.channelStatus });
+    },
+  });
+}
+
+export function useChannelSelfcheck() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => channelPost<ChannelStatusView>('/api/v1/channel-apps/feishu/selfcheck'),
+    onSuccess: (status) => {
+      queryClient.setQueryData(keys.channelStatus, status);
+      void queryClient.invalidateQueries({ queryKey: keys.channelApp });
+    },
+  });
+}
+
+export function useChannelTestSend() {
+  return useMutation({
+    mutationFn: (request: ChannelTestSendRequest) =>
+      channelPost<ChannelTestSendResult>('/api/v1/channel-apps/feishu/test', request),
   });
 }
 

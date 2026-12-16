@@ -43,6 +43,20 @@ public final class ErrorCodes {
     public static final String TICKET_ASSIGNEE_INVALID = "TICKET_ASSIGNEE_INVALID";
     public static final String TICKET_CONTEXT_MISSING = "TICKET_CONTEXT_MISSING";
 
+    // P1 飞书渠道：只允许追加，禁止改变既有语义。
+    public static final String MEMBER_NOT_FOUND = "MEMBER_NOT_FOUND";
+    public static final String CHANNEL_APP_NOT_FOUND = "CHANNEL_APP_NOT_FOUND";
+    public static final String CHANNEL_APP_DISABLED = "CHANNEL_APP_DISABLED";
+    public static final String CHANNEL_CONFIG_INCOMPLETE = "CHANNEL_CONFIG_INCOMPLETE";
+    public static final String CHANNEL_SECRET_KEY_MISSING = "CHANNEL_SECRET_KEY_MISSING";
+    public static final String CHANNEL_SIGNATURE_INVALID = "CHANNEL_SIGNATURE_INVALID";
+    public static final String CHANNEL_DECRYPT_FAILED = "CHANNEL_DECRYPT_FAILED";
+    public static final String CHANNEL_EVENT_INVALID = "CHANNEL_EVENT_INVALID";
+    public static final String CHANNEL_IDENTITY_UNBOUND = "CHANNEL_IDENTITY_UNBOUND";
+    public static final String CHANNEL_GROUP_UNAUTHORIZED = "CHANNEL_GROUP_UNAUTHORIZED";
+    public static final String CHANNEL_FEISHU_API_ERROR = "CHANNEL_FEISHU_API_ERROR";
+    public static final String CHANNEL_TEST_FAILED = "CHANNEL_TEST_FAILED";
+
     private ErrorCodes() {
     }
 }

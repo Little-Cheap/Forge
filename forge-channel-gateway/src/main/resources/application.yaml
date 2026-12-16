@@ -44,6 +44,18 @@ forge:
     token: ${FORGE_INTERNAL_TOKEN:local-internal-token}
   audit:
     enabled: false
+  channel:
+    public-base-url: ${FORGE_CHANNEL_PUBLIC_BASE_URL:http://localhost:8084}
+    console-base-url: ${FORGE_CONSOLE_BASE_URL:http://localhost:5173}
+    encryption-key: ${FORGE_CHANNEL_ENCRYPTION_KEY:local-dev-only-change-me}
+    feishu-api-base-url: ${FORGE_FEISHU_API_BASE_URL:https://open.feishu.cn}
+    callback-max-body-bytes: ${FORGE_CHANNEL_MAX_BODY_BYTES:1048576}
+    signature-tolerance-seconds: ${FORGE_CHANNEL_SIGNATURE_TOLERANCE_SECONDS:300}
+    runtime-base-url: ${FORGE_RUNTIME_URL:http://localhost:8082}
+    api-base-url: ${FORGE_API_URL:http://localhost:8081}
+    runtime-timeout-ms: ${FORGE_CHANNEL_RUNTIME_TIMEOUT_MS:60000}
+    api-timeout-ms: ${FORGE_CHANNEL_API_TIMEOUT_MS:3000}
+    outbound-max-attempts: ${FORGE_CHANNEL_OUTBOUND_MAX_ATTEMPTS:3}
   gateway:
     base-url: ${FORGE_MODEL_GATEWAY_URL:http://localhost:8083}
     timeout-ms: 3000

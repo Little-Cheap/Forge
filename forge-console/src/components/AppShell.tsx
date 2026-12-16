@@ -49,6 +49,7 @@ const NAV_ITEMS: MenuProps['items'] = [
     label: '管理',
     children: [
       { key: '/settings/tenant', icon: <BankOutlined />, label: '租户信息' },
+      { key: '/settings/channels', icon: <ApiOutlined />, label: '渠道配置' },
       { key: '/settings/audit', icon: <AuditOutlined />, label: '审计日志' },
       { key: '/settings/feature-flags', icon: <ControlOutlined />, label: '功能开关' },
     ],
@@ -64,16 +65,6 @@ const NAV_ITEMS: MenuProps['items'] = [
         label: (
           <span className="nav-label">
             Agent 工作室 <span className="nav-tag">P2</span>
-          </span>
-        ),
-      },
-      {
-        key: 'future-channel',
-        icon: <ApiOutlined />,
-        disabled: true,
-        label: (
-          <span className="nav-label">
-            渠道 <span className="nav-tag">M6</span>
           </span>
         ),
       },
@@ -94,6 +85,7 @@ const NAV_ITEMS: MenuProps['items'] = [
 const SELECTED_PREFIXES = [
   '/service/tickets',
   '/settings/tenant',
+  '/settings/channels',
   '/settings/audit',
   '/settings/feature-flags',
   '/analytics/quality',
@@ -114,6 +106,9 @@ function crumbs(pathname: string): string[] {
   }
   if (pathname.startsWith('/settings/tenant')) {
     return ['设置', '租户信息'];
+  }
+  if (pathname.startsWith('/settings/channels')) {
+    return ['设置', '渠道配置'];
   }
   if (pathname.startsWith('/settings/audit')) {
     return ['设置', '审计日志'];

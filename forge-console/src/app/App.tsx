@@ -4,6 +4,7 @@ import { AskPage } from '@/pages/ask/AskPage';
 import { KnowledgePage } from '@/pages/knowledge/KnowledgePage';
 import { QualityPage } from '@/pages/analytics/QualityPage';
 import { AuditPage } from '@/pages/settings/AuditPage';
+import { ChannelPage } from '@/pages/settings/ChannelPage';
 import { FeatureFlagsPage } from '@/pages/settings/FeatureFlagsPage';
 import { TenantPage } from '@/pages/settings/TenantPage';
 import { TicketDetailPage } from '@/pages/tickets/TicketDetailPage';
@@ -22,6 +23,7 @@ const router = createBrowserRouter([
       { path: 'knowledge', element: <KnowledgePage /> },
       { path: 'analytics/quality', element: <QualityPage /> },
       { path: 'settings/tenant', element: <TenantPage /> },
+      { path: 'settings/channels', element: <ChannelPage /> },
       { path: 'settings/audit', element: <AuditPage /> },
       { path: 'settings/feature-flags', element: <FeatureFlagsPage /> },
       { path: '*', element: <NotFoundPage /> },

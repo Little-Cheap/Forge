@@ -59,6 +59,10 @@ forge:
   member-directory:
     base-url: ${FORGE_API_URL:http://localhost:8081}
     timeout-ms: ${FORGE_MEMBER_DIRECTORY_TIMEOUT_MS:2000}
+  channel-gateway:
+    enabled: ${FORGE_CHANNEL_NOTIFY_ENABLED:true}
+    base-url: ${FORGE_CHANNEL_GATEWAY_URL:http://localhost:8084}
+    timeout-ms: ${FORGE_CHANNEL_NOTIFY_TIMEOUT_MS:2000}
   gateway:
     base-url: ${FORGE_MODEL_GATEWAY_URL:http://localhost:8083}
     timeout-ms: 60000

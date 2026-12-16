@@ -12,7 +12,7 @@
 
     <artifactId>forge-channel-gateway</artifactId>
     <name>forge-channel-gateway</name>
-    <description>渠道网关：Webhook 验签、身份与会话映射（Spring WebFlux，M0 仅骨架）</description>
+    <description>渠道网关：飞书自建应用配置、事件订阅验签解密、身份映射与卡片回调</description>
 
     <dependencyManagement>
         <dependencies>
@@ -85,6 +85,16 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>postgresql</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>junit-jupiter</artifactId>
             <scope>test</scope>
         </dependency>
     </dependencies>
