@@ -57,13 +57,14 @@ public class ModelRouter {
         return mockMode() ? properties.embeddingAlias() : properties.provider().openai().embeddingModel();
     }
 
-    public Flux<String> streamChat(String alias, List<GatewayProvider.Message> messages,
-                                   Double temperature, Integer maxTokens) {
-        String model = chatModel(alias);
-        GatewayProvider.ChatCommand command =
-                new GatewayProvider.ChatCommand(alias, model, messages, temperature, maxTokens);
+    public Flux<GatewayProvider.ChatChunk> streamChat(String alias, List<GatewayProvider.Message> messages,
+                                                      Double temperature, Integer maxTokens,
+                                                      List<GatewayProvider.ToolSpec> tools,
+                                                      String toolChoice) {
+        GatewayProvider.ChatCommand command = command(alias, messages, temperature, maxTokens,
+                tools, toolChoice);
         GatewayProvider provider = activeProvider();
-        Flux<String> stream = provider.streamChat(command);
+        Flux<GatewayProvider.ChatChunk> stream = provider.streamChat(command);
         if (mockMode() || !properties.fallbackToMock()) {
             return stream;
         }
@@ -71,6 +72,23 @@ public class ModelRouter {
             log.warn("模型供应商失败，按配置降级到 Mock：{}", error.getMessage());
             return mockProvider.streamChat(command);
         });
+    }
+
+    public GatewayProvider.ChatResult complete(String alias, List<GatewayProvider.Message> messages,
+                                               Double temperature, Integer maxTokens,
+                                               List<GatewayProvider.ToolSpec> tools,
+                                               String toolChoice) {
+        GatewayProvider.ChatCommand command = command(alias, messages, temperature, maxTokens,
+                tools, toolChoice);
+        try {
+            return activeProvider().complete(command);
+        } catch (RuntimeException ex) {
+            if (mockMode() || !properties.fallbackToMock()) {
+                throw ex;
+            }
+            log.warn("模型供应商失败，按配置降级到 Mock：{}", ex.getMessage());
+            return mockProvider.complete(command);
+        }
     }
 
     public List<float[]> embed(List<String> texts) {
@@ -85,6 +103,15 @@ public class ModelRouter {
             return "未配置模型密钥，使用本地 Mock Provider（仅验证链路，答案不代表真实模型能力）";
         }
         return "使用 OpenAI 兼容 Provider：" + properties.provider().openai().baseUrl();
+    }
+
+    private GatewayProvider.ChatCommand command(String alias, List<GatewayProvider.Message> messages,
+                                                Double temperature, Integer maxTokens,
+                                                List<GatewayProvider.ToolSpec> tools,
+                                                String toolChoice) {
+        String model = chatModel(alias);
+        return new GatewayProvider.ChatCommand(alias, model, messages, temperature, maxTokens,
+                tools == null ? List.of() : tools, toolChoice);
     }
 
     private void requireChatAlias(String alias) {

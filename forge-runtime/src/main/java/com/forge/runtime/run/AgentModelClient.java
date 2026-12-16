@@ -6,6 +6,7 @@ import com.forge.common.error.ErrorCodes;
 import com.forge.common.error.ForgeException;
 import com.forge.common.tenant.TenantContext;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -20,6 +21,9 @@ import org.springframework.web.reactive.function.client.WebClient;
 /**
  * 通过模型网关做非流式补全。运行时只见别名，不见供应商密钥；
  * 网关返回 X-Forge-Mock 时原样记录，运行记录会标注 mock。
+ *
+ * <p>支持 OpenAI 兼容的 tools / tool_calls：运行时把可用工具定义交给模型，
+ * 模型返回 tool_calls 后由上层执行并把结果作为 tool 消息回传，直到不再请求工具。
  */
 @Component
 public class AgentModelClient {
@@ -34,16 +38,39 @@ public class AgentModelClient {
         this.webClient = WebClient.builder().baseUrl(forgeProperties.gateway().baseUrl()).build();
     }
 
+    /** 纯文本补全（保留原有语义）。 */
     public ModelResult complete(TenantContext tenant, String alias, String systemPrompt,
                                 String userPrompt, double temperature, int maxOutputTokens) {
+        ToolChatResult result = complete(tenant, alias, List.of(
+                        ChatMessage.system(systemPrompt == null ? "" : systemPrompt),
+                        ChatMessage.user(userPrompt)),
+                List.of(), temperature, maxOutputTokens);
+        return new ModelResult(result.content(), result.tokenIn(), result.tokenOut(), result.mock());
+    }
+
+    /** 工具感知补全：请求携带 tools，响应可能包含 tool_calls。 */
+    public ToolChatResult complete(TenantContext tenant, String alias, List<ChatMessage> messages,
+                                   List<ToolSpec> tools, Double temperature, int maxOutputTokens) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("model", alias);
-        body.put("messages", List.of(
-                Map.of("role", "system", "content", systemPrompt == null ? "" : systemPrompt),
-                Map.of("role", "user", "content", userPrompt)));
+        body.put("messages", messages.stream().map(this::messageBody).toList());
         body.put("stream", false);
-        body.put("temperature", temperature);
+        if (temperature != null) {
+            body.put("temperature", temperature);
+        }
         body.put("max_tokens", maxOutputTokens);
+        if (tools != null && !tools.isEmpty()) {
+            List<Map<String, Object>> toolBodies = new ArrayList<>();
+            for (ToolSpec tool : tools) {
+                Map<String, Object> function = new LinkedHashMap<>();
+                function.put("name", tool.name());
+                function.put("description", tool.description() == null ? "" : tool.description());
+                function.put("parameters", tool.parameters() == null ? Map.of() : tool.parameters());
+                toolBodies.add(Map.of("type", "function", "function", function));
+            }
+            body.put("tools", toolBodies);
+            body.put("tool_choice", "auto");
+        }
         Duration timeout = Duration.ofMillis(properties.modelTimeoutMs());
         try {
             ResponseEntity<JsonNode> entity = webClient.post()
@@ -77,7 +104,32 @@ public class AgentModelClient {
         }
     }
 
-    private ModelResult parse(ResponseEntity<JsonNode> entity) {
+    private Map<String, Object> messageBody(ChatMessage message) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("role", message.role());
+        if (message.content() != null) {
+            body.put("content", message.content());
+        }
+        if (message.toolCalls() != null && !message.toolCalls().isEmpty()) {
+            List<Map<String, Object>> calls = new ArrayList<>();
+            for (ToolCall call : message.toolCalls()) {
+                calls.add(Map.of(
+                        "id", call.id(),
+                        "type", "function",
+                        "function", Map.of("name", call.name(), "arguments", call.arguments())));
+            }
+            body.put("tool_calls", calls);
+        }
+        if (message.toolCallId() != null) {
+            body.put("tool_call_id", message.toolCallId());
+        }
+        if (message.name() != null) {
+            body.put("name", message.name());
+        }
+        return body;
+    }
+
+    private ToolChatResult parse(ResponseEntity<JsonNode> entity) {
         JsonNode body = entity.getBody();
         JsonNode choices = body.get("choices");
         if (choices == null || !choices.isArray() || choices.isEmpty()) {
@@ -86,7 +138,27 @@ public class AgentModelClient {
         }
         JsonNode message = choices.get(0).path("message");
         String text = message.path("content").asText("");
-        if (text.isBlank()) {
+        List<ToolCall> toolCalls = new ArrayList<>();
+        JsonNode calls = message.get("tool_calls");
+        if (calls != null && calls.isArray()) {
+            int index = 0;
+            for (JsonNode item : calls) {
+                JsonNode function = item.path("function");
+                String name = function.path("name").asText("");
+                if (name.isBlank()) {
+                    continue;
+                }
+                String id = item.path("id").asText("");
+                if (id.isBlank()) {
+                    id = "call_" + index;
+                }
+                String arguments = function.hasNonNull("arguments")
+                        ? function.get("arguments").asText() : "{}";
+                toolCalls.add(new ToolCall(id, name, arguments));
+                index += 1;
+            }
+        }
+        if (text.isBlank() && toolCalls.isEmpty()) {
             throw new ForgeException(ErrorCodes.MODEL_PROVIDER_ERROR, HttpStatus.BAD_GATEWAY,
                     "模型返回空内容");
         }
@@ -96,7 +168,15 @@ public class AgentModelClient {
         String mockHeader = entity.getHeaders().getFirst("X-Forge-Mock");
         boolean mock = mockHeader != null ? Boolean.parseBoolean(mockHeader)
                 : body.path("x_forge").path("mock").asBoolean(false);
-        return new ModelResult(text, tokenIn, tokenOut, mock);
+        parseWarn(body);
+        return new ToolChatResult(text, toolCalls, tokenIn, tokenOut, mock);
+    }
+
+    private void parseWarn(JsonNode body) {
+        JsonNode warn = body.path("x_forge").get("warning");
+        if (warn != null && !warn.isNull()) {
+            log.warn("模型网关提示：{}", warn.asText());
+        }
     }
 
     private long estimateTokens(String text) {
@@ -114,5 +194,40 @@ public class AgentModelClient {
     }
 
     public record ModelResult(String text, long tokenIn, long tokenOut, boolean mock) {
+    }
+
+    /** 发给模型的消息：assistant 可携带 tool_calls，tool 通过 toolCallId 关联调用。 */
+    public record ChatMessage(String role, String content, List<ToolCall> toolCalls,
+                              String toolCallId, String name) {
+
+        public static ChatMessage system(String content) {
+            return new ChatMessage("system", content, List.of(), null, null);
+        }
+
+        public static ChatMessage user(String content) {
+            return new ChatMessage("user", content, List.of(), null, null);
+        }
+
+        public static ChatMessage assistant(String content, List<ToolCall> toolCalls) {
+            return new ChatMessage("assistant", content, toolCalls, null, null);
+        }
+
+        public static ChatMessage tool(String toolCallId, String name, String content) {
+            return new ChatMessage("tool", content, List.of(), toolCallId, name);
+        }
+    }
+
+    public record ToolSpec(String name, String description, Map<String, Object> parameters) {
+    }
+
+    public record ToolCall(String id, String name, String arguments) {
+    }
+
+    public record ToolChatResult(String content, List<ToolCall> toolCalls, long tokenIn, long tokenOut,
+                                 boolean mock) {
+
+        public boolean hasToolCalls() {
+            return toolCalls != null && !toolCalls.isEmpty();
+        }
     }
 }

@@ -25,7 +25,19 @@ import type { RunEventView, RunStepView, RunTurnView } from '@/api/types';
 import { PageHeader } from '@/components/PageHeader';
 import { ErrorState, LoadingBlock } from '@/components/StateBlocks';
 import { formatDateTime } from '@/lib/format';
-import { isRunActive, isRunTerminal, runMockLabel, runStatusColor, runStatusLabel, runStepTypeLabel } from '@/lib/runs';
+import {
+  isRunActive,
+  isRunTerminal,
+  parseJsonObject,
+  runMockLabel,
+  runStatusColor,
+  runStatusLabel,
+  runStepTypeLabel,
+  stepResultSummary,
+  stepToolArgumentSummary,
+  stepToolCalls,
+  summarizeValue,
+} from '@/lib/runs';
 
 const STEP_STATUS_COLORS: Record<string, string> = {
   succeeded: 'green',
@@ -54,13 +66,29 @@ function StepTable({ steps }: { steps: RunStepView[] }) {
     },
     {
       title: '输入 / 输出',
-      render: (_value, record) => (
-        <details>
-          <summary>{record.error ? `失败：${record.error}` : '查看 JSON'}</summary>
-          <pre className="trace-pre">{record.input}</pre>
-          <pre className="trace-pre">{record.output}</pre>
-        </details>
-      ),
+      render: (_value, record) => {
+        const calls = stepToolCalls(record);
+        return (
+          <details>
+            <summary>
+              {record.error
+                ? `失败：${record.error}`
+                : calls.length > 0
+                  ? `模型请求工具：${calls.map((call) => call.name).join('、')}`
+                  : record.type === 'tool'
+                    ? `${record.stepKey}｜${stepResultSummary(record)}`
+                    : '查看 JSON'}
+            </summary>
+            {record.type === 'tool' ? (
+              <div className="muted" style={{ margin: '6px 0' }}>
+                参数摘要：{stepToolArgumentSummary(record)}
+              </div>
+            ) : null}
+            <pre className="trace-pre">{record.input}</pre>
+            <pre className="trace-pre">{record.output}</pre>
+          </details>
+        );
+      },
     },
   ];
   return (
@@ -69,6 +97,62 @@ function StepTable({ steps }: { steps: RunStepView[] }) {
       size="small"
       columns={columns}
       dataSource={steps}
+      pagination={false}
+    />
+  );
+}
+
+/** 工具调用明细：模型请求的工具、参数摘要、结果摘要与审批号。 */
+function ToolCallPanel({ steps }: { steps: RunStepView[] }) {
+  const toolSteps = steps.filter((step) => step.type === 'tool');
+  if (toolSteps.length === 0) {
+    return <Empty description="本次运行没有工具调用（或未配置工具循环）" />;
+  }
+  const columns: TableColumnsType<RunStepView> = [
+    {
+      title: '工具',
+      width: 220,
+      render: (_value, record) => {
+        const input = parseJsonObject(record.input);
+        return <span>{String(input?.toolRef ?? record.stepKey)}</span>;
+      },
+    },
+    {
+      title: '状态',
+      dataIndex: 'status',
+      width: 100,
+      render: (value: string) => <Tag color={STEP_STATUS_COLORS[value] ?? 'default'}>{runStatusLabel(value)}</Tag>,
+    },
+    {
+      title: '参数摘要',
+      width: 280,
+      render: (_value, record) => <span className="muted">{stepToolArgumentSummary(record)}</span>,
+    },
+    {
+      title: '结果摘要',
+      render: (_value, record) => <span className="muted">{stepResultSummary(record)}</span>,
+    },
+    {
+      title: '审批号',
+      width: 150,
+      render: (_value, record) => {
+        const output = parseJsonObject(record.output);
+        return output?.approvalId ? <Tag color="orange">{summarizeValue(output.approvalId, 36)}</Tag> : '—';
+      },
+    },
+    {
+      title: '耗时',
+      dataIndex: 'latencyMs',
+      width: 90,
+      render: (value: number | null) => (value == null ? '—' : `${value} ms`),
+    },
+  ];
+  return (
+    <Table<RunStepView>
+      rowKey="id"
+      size="small"
+      columns={columns}
+      dataSource={toolSteps}
       pagination={false}
     />
   );
@@ -243,6 +327,11 @@ function RunDetailContent({ runId }: { runId: string | undefined }) {
               key: 'trace',
               label: `执行轨迹（${turns.length} Turn / ${steps.length} Step）`,
               children: <TracePanel turns={turns} steps={steps} />,
+            },
+            {
+              key: 'tools',
+              label: `工具调用（${steps.filter((step) => step.type === 'tool').length}）`,
+              children: <ToolCallPanel steps={steps} />,
             },
             {
               key: 'events',

@@ -103,6 +103,10 @@ forge:
     max-runs-per-day: ${FORGE_RUN_MAX_PER_DAY:100}
     max-attempts: ${FORGE_RUN_MAX_ATTEMPTS:3}
     step-attempts: ${FORGE_RUN_STEP_ATTEMPTS:2}
+    # 模型侧工具循环上限；Agent 定义中的 limits.maxTurns / maxToolCallsPerRun 优先生效。
+    max-turns: ${FORGE_RUN_MAX_TURNS:12}
+    max-tool-calls-per-run: ${FORGE_RUN_MAX_TOOL_CALLS:20}
+    tool-loop-enabled: ${FORGE_RUN_TOOL_LOOP_ENABLED:true}
   report:
     timezone: ${FORGE_REPORT_TIMEZONE:Asia/Shanghai}
     default-days: ${FORGE_REPORT_DEFAULT_DAYS:7}

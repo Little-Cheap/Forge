@@ -76,6 +76,15 @@ public class McpToolExecutor {
 
     public ToolOutcome execute(TenantContext tenant, RunRepository.RunRow run, String stepKey,
                                String toolRef, Map<String, Object> arguments) {
+        return execute(tenant, run, stepKey, toolRef, arguments, null);
+    }
+
+    /**
+     * @param beforeApprovalWait 审批挂起前的回调，用于写检查点；可为 null。
+     */
+    public ToolOutcome execute(TenantContext tenant, RunRepository.RunRow run, String stepKey,
+                               String toolRef, Map<String, Object> arguments,
+                               Runnable beforeApprovalWait) {
         ToolInvocationRepository.InvocationRow existing = invocations.findByStepKey(tenant, run.id(), stepKey)
                 .orElse(null);
         if (existing != null) {
@@ -136,6 +145,9 @@ public class McpToolExecutor {
                     binding.serverKey(), toolName(toolRef), binding.riskLevel(), required, roles,
                     maskedArgs, argsDigest, binding.constraints(), agentId, teamId);
             approvalId = created.approvalId().toString();
+            if (beforeApprovalWait != null) {
+                beforeApprovalWait.run();
+            }
             int waitSeconds = intValue(binding.constraints().get("expirySeconds"), 1800);
             boolean approved = approvals.await(tenant, created.approvalId(), waitSeconds);
             if (!approved) {
