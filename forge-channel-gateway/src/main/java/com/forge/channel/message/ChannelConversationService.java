@@ -43,10 +43,20 @@ public class ChannelConversationService {
 
     public String ensureSession(TenantContext tenant, ChannelAppConfig app, ChannelMemberView member,
                                 String chatId, boolean group, String chatName) {
-        Binding binding = find(tenant, app.id(), chatId, app.agentKey()).orElse(null);
+        return ensureSession(tenant, app.id(), app.agentKey(), app.groupAuthRequired(), member,
+                chatId, group, chatName, "feishu");
+    }
+
+    /**
+     * 渠道无关的会话映射：飞书与企业微信都走这里，channel 只影响运行时会话标记与标题。
+     * 群聊按群共享绑定，但会话仍按成员隔离。
+     */
+    public String ensureSession(TenantContext tenant, UUID appId, String agentKey,
+                                boolean groupAuthRequired, ChannelMemberView member, String chatId,
+                                boolean group, String chatName, String channel) {
+        Binding binding = find(tenant, appId, chatId, agentKey).orElse(null);
         if (binding == null) {
-            String status = group
-                    ? (app.groupAuthRequired() ? "pending" : "active") : "active";
+            String status = group ? (groupAuthRequired ? "pending" : "active") : "active";
             channelJdbc.write(tenant, jdbc -> jdbc.update("""
                     INSERT INTO ch.conversation_binding
                         (id, tenant_id, channel_account_id, external_conversation_id,
@@ -55,24 +65,25 @@ public class ChannelConversationService {
                     VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, now(), now())
                     ON CONFLICT (tenant_id, channel_account_id, external_conversation_id, agent_key)
                     DO NOTHING
-                    """, Uuid7.generate(), tenant.tenantId(), app.id(), chatId,
-                    group ? "group" : "p2p", app.agentKey(), status, chatName));
+                    """, Uuid7.generate(), tenant.tenantId(), appId, chatId,
+                    group ? "group" : "p2p", agentKey, status, chatName));
         }
         Optional<String> existing = channelJdbc.read(tenant, jdbc -> jdbc.query("""
                         SELECT session_id FROM ch.conversation_session
                          WHERE tenant_id = ? AND channel_app_id = ?
                            AND external_conversation_id = ? AND external_user_id = ? AND agent_key = ?
                         """, (rs, rowNum) -> rs.getString("session_id"),
-                tenant.tenantId(), app.id(), chatId, member.id().toString(), app.agentKey()))
+                tenant.tenantId(), appId, chatId, member.id().toString(), agentKey))
                 .stream().findFirst();
         if (existing.isPresent()) {
             return existing.get();
         }
+        String label = "wecom".equals(channel) ? "企业微信" : "飞书";
         String title = group
-                ? "飞书群聊 · " + (chatName == null || chatName.isBlank() ? shortId(chatId) : chatName)
-                : "飞书单聊 · " + member.displayName();
+                ? label + "群聊 · " + (chatName == null || chatName.isBlank() ? shortId(chatId) : chatName)
+                : label + "单聊 · " + member.displayName();
         ChannelRuntimeClient.SessionView session = runtimeClient.createSession(tenant, member.id(),
-                roles(member), title);
+                roles(member), title, channel);
         channelJdbc.write(tenant, jdbc -> jdbc.update("""
                 INSERT INTO ch.conversation_session
                     (id, tenant_id, channel_app_id, external_conversation_id, external_user_id,
@@ -80,19 +91,24 @@ public class ChannelConversationService {
                 VALUES (?, ?, ?, ?, ?, ?, ?, now(), now())
                 ON CONFLICT (tenant_id, channel_app_id, external_conversation_id, external_user_id, agent_key)
                 DO NOTHING
-                """, Uuid7.generate(), tenant.tenantId(), app.id(), chatId,
-                member.id().toString(), app.agentKey(), UUID.fromString(session.id())));
+                """, Uuid7.generate(), tenant.tenantId(), appId, chatId,
+                member.id().toString(), agentKey, UUID.fromString(session.id())));
         return channelJdbc.read(tenant, jdbc -> jdbc.query("""
                         SELECT session_id FROM ch.conversation_session
                          WHERE tenant_id = ? AND channel_app_id = ?
                            AND external_conversation_id = ? AND external_user_id = ? AND agent_key = ?
                         """, (rs, rowNum) -> rs.getString("session_id"),
-                tenant.tenantId(), app.id(), chatId, member.id().toString(), app.agentKey()))
+                tenant.tenantId(), appId, chatId, member.id().toString(), agentKey))
                 .stream().findFirst().orElse(session.id());
     }
 
     /** 返回 false 表示消息早于会话最后一条，应丢弃。 */
     public boolean acceptOrder(TenantContext tenant, ChannelAppConfig app, String chatId,
+                               String messageId, long createTime) {
+        return acceptOrder(tenant, app.id(), app.agentKey(), chatId, messageId, createTime);
+    }
+
+    public boolean acceptOrder(TenantContext tenant, UUID appId, String agentKey, String chatId,
                                String messageId, long createTime) {
         OffsetDateTime at = createTime <= 0 ? OffsetDateTime.now(ZoneOffset.UTC)
                 : Instant.ofEpochMilli(createTime).atOffset(ZoneOffset.UTC);
@@ -102,16 +118,21 @@ public class ChannelConversationService {
                  WHERE tenant_id = ? AND channel_account_id = ?
                    AND external_conversation_id = ? AND agent_key = ?
                    AND (last_message_at IS NULL OR last_message_at <= ?)
-                """, at, messageId, tenant.tenantId(), app.id(), chatId, app.agentKey(), at));
+                """, at, messageId, tenant.tenantId(), appId, chatId, agentKey, at));
         return updated > 0;
     }
 
     public String groupStatus(TenantContext tenant, ChannelAppConfig app, String chatId) {
-        Optional<Binding> binding = find(tenant, app.id(), chatId, app.agentKey());
+        return groupStatus(tenant, app.id(), app.agentKey(), chatId, app.groupAuthRequired());
+    }
+
+    public String groupStatus(TenantContext tenant, UUID appId, String agentKey, String chatId,
+                              boolean groupAuthRequired) {
+        Optional<Binding> binding = find(tenant, appId, chatId, agentKey);
         if (binding.isPresent()) {
             return binding.get().status();
         }
-        return app.groupAuthRequired() ? "pending" : "active";
+        return groupAuthRequired ? "pending" : "active";
     }
 
     public void ensureGroup(TenantContext tenant, ChannelAppConfig app, String chatId,

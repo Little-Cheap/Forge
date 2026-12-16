@@ -43,6 +43,9 @@ export const AUDIT_RESOURCE_LABELS: Record<string, string> = {
   channel_group: '渠道群',
   feishu_event: '飞书事件',
   feishu_message: '飞书消息',
+  wecom_event: '企业微信事件',
+  wecom_message: '企业微信消息',
+  outbound_message: '出站消息',
 };
 
 export const TICKET_STATUS_LABELS: Record<string, string> = {

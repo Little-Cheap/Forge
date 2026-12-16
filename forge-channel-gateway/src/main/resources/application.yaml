@@ -56,6 +56,11 @@ forge:
     runtime-timeout-ms: ${FORGE_CHANNEL_RUNTIME_TIMEOUT_MS:60000}
     api-timeout-ms: ${FORGE_CHANNEL_API_TIMEOUT_MS:3000}
     outbound-max-attempts: ${FORGE_CHANNEL_OUTBOUND_MAX_ATTEMPTS:3}
+    wecom:
+      api-base-url: ${FORGE_WECOM_API_BASE_URL:https://qyapi.weixin.qq.com}
+      outbound-max-attempts: ${FORGE_WECOM_OUTBOUND_MAX_ATTEMPTS:3}
+      outbound-backoff-ms: ${FORGE_WECOM_OUTBOUND_BACKOFF_MS:1000,5000,30000}
+      default-bot-name: ${FORGE_WECOM_BOT_NAME:Forge助手}
   gateway:
     base-url: ${FORGE_MODEL_GATEWAY_URL:http://localhost:8083}
     timeout-ms: 3000

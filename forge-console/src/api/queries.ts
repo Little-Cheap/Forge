@@ -72,6 +72,9 @@ import type {
   ReportScheduleView,
   ReportTemplateView,
   SaveChannelAppRequest,
+  SaveWeComAppRequest,
+  WeComAppView,
+  WeComTestSendRequest,
   TenantView,
   TicketCommentView,
   TicketDetailView,
@@ -108,6 +111,8 @@ const keys = {
   channelHealth: ['channel-health'] as const,
   channelApp: ['channel-app', 'feishu'] as const,
   channelStatus: ['channel-app', 'feishu', 'status'] as const,
+  wecomApp: ['channel-app', 'wecom'] as const,
+  wecomStatus: ['channel-app', 'wecom', 'status'] as const,
   sessions: ['sessions'] as const,
   sessionMessages: (sessionId: string) => ['sessions', sessionId, 'messages'] as const,
   gatewayStatus: ['ask', 'gateway-status'] as const,
@@ -285,6 +290,53 @@ export function useChannelTestSend() {
   return useMutation({
     mutationFn: (request: ChannelTestSendRequest) =>
       channelPost<ChannelTestSendResult>('/api/v1/channel-apps/feishu/test', request),
+  });
+}
+
+export function useWeComChannelApp() {
+  return useQuery({
+    queryKey: keys.wecomApp,
+    queryFn: ({ signal }) => channelGet<WeComAppView>('/api/v1/channel-apps/wecom', signal),
+    retry: 0,
+  });
+}
+
+export function useWeComChannelStatus() {
+  return useQuery({
+    queryKey: keys.wecomStatus,
+    queryFn: ({ signal }) =>
+      channelGet<ChannelStatusView>('/api/v1/channel-apps/wecom/status', signal),
+    retry: 0,
+  });
+}
+
+export function useSaveWeComChannelApp() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (request: SaveWeComAppRequest) =>
+      channelPut<WeComAppView>('/api/v1/channel-apps/wecom', request),
+    onSuccess: (app) => {
+      queryClient.setQueryData(keys.wecomApp, app);
+      void queryClient.invalidateQueries({ queryKey: keys.wecomStatus });
+    },
+  });
+}
+
+export function useWeComChannelSelfcheck() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => channelPost<ChannelStatusView>('/api/v1/channel-apps/wecom/selfcheck'),
+    onSuccess: (status) => {
+      queryClient.setQueryData(keys.wecomStatus, status);
+      void queryClient.invalidateQueries({ queryKey: keys.wecomApp });
+    },
+  });
+}
+
+export function useWeComChannelTestSend() {
+  return useMutation({
+    mutationFn: (request: WeComTestSendRequest) =>
+      channelPost<ChannelTestSendResult>('/api/v1/channel-apps/wecom/test', request),
   });
 }
 

@@ -28,7 +28,7 @@ import org.springframework.stereotype.Service;
 @Service
 public class AnalyticsService {
 
-    private static final List<String> CHANNELS = List.of("web", "feishu");
+    private static final List<String> CHANNELS = List.of("web", "feishu", "wecom");
 
     private final TenantJdbc tenantJdbc;
 
@@ -154,14 +154,16 @@ public class AnalyticsService {
                          WHERE tenant_id = ? AND created_at >= ? AND created_at < ?
                            AND (?::text IS NULL
                                 OR (?::text = 'web' AND source IN ('web_ask','manual'))
-                                OR (?::text = 'feishu' AND source IN ('feishu_dm','feishu_group')))
+                                OR (?::text = 'feishu' AND source IN ('feishu_dm','feishu_group'))
+                                OR (?::text = 'wecom' AND source IN ('wecom_dm','wecom_group')))
                         """,
                 (rs, rowNum) -> new TicketStat(rs.getLong("total"), rs.getLong("resolved"),
                         rs.getLong("first_resolved"), nullableLong(rs, "first_p50"),
                         nullableLong(rs, "resolve_p50"), rs.getLong("first_met"),
                         rs.getLong("first_eligible"), rs.getLong("resolve_met"),
                         rs.getLong("resolve_eligible")),
-                tenant.tenantId(), timestamp(start), timestamp(end), channel, channel, channel);
+                tenant.tenantId(), timestamp(start), timestamp(end), channel, channel, channel,
+                channel);
     }
 
     private List<QualityMetrics.Bucket> buckets(JdbcTemplate jdbc, TenantContext tenant, Instant start,
@@ -177,11 +179,13 @@ public class AnalyticsService {
                 + " WHERE tenant_id = ? AND " + timeCondition
                 + " AND (?::text IS NULL"
                 + " OR (?::text = 'web' AND source IN ('web_ask','manual'))"
-                + " OR (?::text = 'feishu' AND source IN ('feishu_dm','feishu_group')))"
+                + " OR (?::text = 'feishu' AND source IN ('feishu_dm','feishu_group'))"
+                + " OR (?::text = 'wecom' AND source IN ('wecom_dm','wecom_group')))"
                 + " GROUP BY " + column + " ORDER BY count DESC, key";
         return jdbc.query(sql,
                 (rs, rowNum) -> new QualityMetrics.Bucket(rs.getString("key"), rs.getLong("count")),
-                tenant.tenantId(), timestamp(start), timestamp(end), channel, channel, channel);
+                tenant.tenantId(), timestamp(start), timestamp(end), channel, channel, channel,
+                channel);
     }
 
     private List<QualityMetrics.ChannelBucket> channelDistribution(JdbcTemplate jdbc,
@@ -222,19 +226,22 @@ public class AnalyticsService {
                 }, tenant.tenantId(), timestamp(start), timestamp(end), channel, channel);
         jdbc.query("""
                         SELECT CASE WHEN source IN ('feishu_dm','feishu_group') THEN 'feishu'
+                                    WHEN source IN ('wecom_dm','wecom_group') THEN 'wecom'
                                     ELSE 'web' END AS key,
                                count(*) AS count
                           FROM rt.ticket
                          WHERE tenant_id = ? AND created_at >= ? AND created_at < ?
                            AND (?::text IS NULL
                                 OR (?::text = 'web' AND source IN ('web_ask','manual'))
-                                OR (?::text = 'feishu' AND source IN ('feishu_dm','feishu_group')))
+                                OR (?::text = 'feishu' AND source IN ('feishu_dm','feishu_group'))
+                                OR (?::text = 'wecom' AND source IN ('wecom_dm','wecom_group')))
                          GROUP BY 1
                         """,
                 rs -> {
                     long[] values = merged.computeIfAbsent(rs.getString("key"), key -> new long[6]);
                     values[3] = rs.getLong("count");
-                }, tenant.tenantId(), timestamp(start), timestamp(end), channel, channel, channel);
+                }, tenant.tenantId(), timestamp(start), timestamp(end), channel, channel, channel,
+                channel);
         List<QualityMetrics.ChannelBucket> result = new ArrayList<>();
         merged.forEach((key, values) -> result.add(new QualityMetrics.ChannelBucket(
                 key, values[0], values[1], values[2], ratio(values[2], values[1]),
@@ -276,7 +283,8 @@ public class AnalyticsService {
                              WHERE tenant_id = ? AND created_at >= ? AND created_at < ?
                                AND (?::text IS NULL
                                     OR (?::text = 'web' AND source IN ('web_ask','manual'))
-                                    OR (?::text = 'feishu' AND source IN ('feishu_dm','feishu_group')))
+                                    OR (?::text = 'feishu' AND source IN ('feishu_dm','feishu_group'))
+                                OR (?::text = 'wecom' AND source IN ('wecom_dm','wecom_group')))
                              GROUP BY 1
                         )
                         SELECT to_char(d.day, 'YYYY-MM-DD') AS day,
@@ -300,7 +308,7 @@ public class AnalyticsService {
                 range.zoneId(), tenant.tenantId(), timestamp(range.startInstant()),
                 timestamp(range.endExclusiveInstant()), channel, channel,
                 range.zoneId(), tenant.tenantId(), timestamp(range.startInstant()),
-                timestamp(range.endExclusiveInstant()), channel, channel, channel);
+                timestamp(range.endExclusiveInstant()), channel, channel, channel, channel);
     }
 
     private List<QualityMetrics.FallbackQuestion> fallbackQuestions(JdbcTemplate jdbc,
@@ -356,7 +364,7 @@ public class AnalyticsService {
         String normalized = channel.strip();
         if (!CHANNELS.contains(normalized)) {
             throw ForgeException.badRequest(ErrorCodes.REPORT_PARAMETER_INVALID,
-                    "渠道只支持 web 或 feishu");
+                    "渠道只支持 web、feishu 或 wecom");
         }
         return normalized;
     }

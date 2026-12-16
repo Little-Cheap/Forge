@@ -159,6 +159,60 @@ export interface ChannelTestSendResult {
   sentAt: string;
 }
 
+export interface WeComAppView {
+  accountKey: string;
+  name: string;
+  corpId: string | null;
+  agentId: number | null;
+  status: 'not_configured' | 'incomplete' | 'ready' | 'disabled' | 'error';
+  configured: boolean;
+  enabled: boolean;
+  secretConfigured: boolean;
+  tokenConfigured: boolean;
+  encodingAesKeyConfigured: boolean;
+  secretMasked: string | null;
+  tokenMasked: string | null;
+  encodingAesKeyMasked: string | null;
+  callbackUrl: string;
+  publicBaseUrl: string | null;
+  encryptionKeyReady: boolean;
+  autoBind: boolean;
+  unboundPolicy: 'guide' | 'public_only' | 'open';
+  groupAuthRequired: boolean;
+  allowedGroupIds: string[];
+  agentKey: string;
+  botName: string;
+  welcomeText: string | null;
+  lastEventAt: string | null;
+  lastVerifiedAt: string | null;
+  lastError: string | null;
+  updatedAt: string | null;
+}
+
+export interface SaveWeComAppRequest {
+  name?: string;
+  corpId: string;
+  agentId: number;
+  secret?: string;
+  token?: string;
+  encodingAesKey?: string;
+  publicBaseUrl?: string;
+  autoBind?: boolean;
+  unboundPolicy?: 'guide' | 'public_only' | 'open';
+  groupAuthRequired?: boolean;
+  allowedGroupIds?: string[];
+  agentKey?: string;
+  botName?: string;
+  welcomeText?: string;
+}
+
+export interface WeComTestSendRequest {
+  toUser?: string;
+  chatId?: string;
+  format?: 'text' | 'markdown' | 'template_card';
+  text?: string;
+}
+
 export interface ApiFieldError {
   field?: string;
   message?: string;

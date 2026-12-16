@@ -42,11 +42,17 @@ public class ChannelRuntimeClient {
     }
 
     public SessionView createSession(TenantContext tenant, UUID userId, Set<String> roles, String title) {
+        return createSession(tenant, userId, roles, title, "feishu");
+    }
+
+    public SessionView createSession(TenantContext tenant, UUID userId, Set<String> roles,
+                                     String title, String channel) {
         return webClient.post()
                 .uri("/api/v1/sessions")
                 .headers(headers -> identityHeaders(headers, tenant, userId, roles))
                 .contentType(MediaType.APPLICATION_JSON)
-                .bodyValue(Map.of("title", title == null ? "飞书会话" : title, "channel", "feishu"))
+                .bodyValue(Map.of("title", title == null ? "渠道会话" : title,
+                        "channel", channel == null ? "feishu" : channel))
                 .retrieve()
                 .bodyToMono(SessionView.class)
                 .block(Duration.ofMillis(properties.runtimeTimeoutMs()));
