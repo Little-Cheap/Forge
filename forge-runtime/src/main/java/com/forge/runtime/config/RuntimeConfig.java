@@ -13,12 +13,14 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.annotation.Order;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.WebFilter;
 
 /** 运行时 WebFlux、租户与持久化配置。 */
 @Configuration
+@EnableScheduling
 @MapperScan("com.forge.runtime")
 @Import(ForgeWebFluxExceptionHandler.class)
 public class RuntimeConfig {

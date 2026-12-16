@@ -86,6 +86,22 @@ forge:
     medium-confidence: 0.30
     max-citations: 6
     max-question-chars: 4000
+  report:
+    timezone: ${FORGE_REPORT_TIMEZONE:Asia/Shanghai}
+    default-days: ${FORGE_REPORT_DEFAULT_DAYS:7}
+    max-days: ${FORGE_REPORT_MAX_DAYS:366}
+    max-page-size: ${FORGE_REPORT_MAX_PAGE_SIZE:200}
+    max-export-rows: ${FORGE_REPORT_MAX_EXPORT_ROWS:20000}
+    console-base-url: ${FORGE_CONSOLE_BASE_URL:http://localhost:5173}
+    channel-gateway-base-url: ${FORGE_CHANNEL_GATEWAY_URL:http://localhost:8084}
+    channel-timeout-ms: ${FORGE_REPORT_CHANNEL_TIMEOUT_MS:3000}
+    scheduler:
+      # RLS 下不跨租户扫描；需要启用的租户显式列出，生产由外部调度器按租户触发。
+      enabled: ${FORGE_REPORT_SCHEDULER_ENABLED:true}
+      tenant-ids: ${FORGE_REPORT_SCHEDULER_TENANTS:018f0000-0000-7000-8000-000000000001}
+      tick-ms: ${FORGE_REPORT_SCHEDULER_TICK_MS:30000}
+      max-attempts: ${FORGE_REPORT_MAX_ATTEMPTS:3}
+      retry-backoff-seconds: 60,300,900
 
 management:
   endpoints:

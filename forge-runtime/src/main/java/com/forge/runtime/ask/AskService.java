@@ -240,11 +240,12 @@ public class AskService {
             jdbc.update("""
                     INSERT INTO rt.session_message
                         (id, tenant_id, session_id, role, content, citations, confidence, status,
-                         model, mock, latency_ms, token_in, token_out, request_id)
-                    VALUES (?, ?, ?, 'assistant', ?, ?::jsonb, ?, 'complete', ?, ?, ?, ?, ?, ?)
+                         model, mock, latency_ms, token_in, token_out, request_id, fallback)
+                    VALUES (?, ?, ?, 'assistant', ?, ?::jsonb, ?, 'complete', ?, ?, ?, ?, ?, ?, ?)
                     """, messageId, tenant.tenantId(), prepared.sessionId(), text, citationsJson,
                     confidence, prepared.gateway().provider(), prepared.gateway().mock(), latencyMs,
-                    prepared.estimatedInputTokens(), outputTokens, actor.requestId());
+                    prepared.estimatedInputTokens(), outputTokens, actor.requestId(),
+                    prepared.fallback());
             jdbc.update("""
                     UPDATE rt.session SET last_active_at = now(), updated_at = now()
                      WHERE id = ? AND tenant_id = ?

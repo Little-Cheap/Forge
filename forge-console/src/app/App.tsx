@@ -3,6 +3,7 @@ import { AppShell } from '@/components/AppShell';
 import { AskPage } from '@/pages/ask/AskPage';
 import { KnowledgePage } from '@/pages/knowledge/KnowledgePage';
 import { QualityPage } from '@/pages/analytics/QualityPage';
+import { ReportCenterPage } from '@/pages/reports/ReportCenterPage';
 import { AuditPage } from '@/pages/settings/AuditPage';
 import { ChannelPage } from '@/pages/settings/ChannelPage';
 import { FeatureFlagsPage } from '@/pages/settings/FeatureFlagsPage';
@@ -22,6 +23,7 @@ const router = createBrowserRouter([
       { path: 'service/tickets/:id', element: <TicketDetailPage /> },
       { path: 'knowledge', element: <KnowledgePage /> },
       { path: 'analytics/quality', element: <QualityPage /> },
+      { path: 'analytics/reports', element: <ReportCenterPage /> },
       { path: 'settings/tenant', element: <TenantPage /> },
       { path: 'settings/channels', element: <ChannelPage /> },
       { path: 'settings/audit', element: <AuditPage /> },

@@ -1,6 +1,7 @@
 package com.forge.runtime.audit;
 
 import com.forge.common.config.ForgeProperties;
+import com.forge.common.tenant.TenantContext;
 import com.forge.runtime.config.AuditClientProperties;
 import com.forge.contracts.audit.AuditEventCommand;
 import java.time.Duration;
@@ -45,11 +46,30 @@ public class AuditClient {
         if (!properties.enabled()) {
             return;
         }
-        AuditEventCommand event = new AuditEventCommand(
-                actor.tenant().tenantId(),
-                OffsetDateTime.now(ZoneOffset.UTC),
-                "user",
+        send(actor.tenant().tenantId(), "user",
                 actor.tenant().userId() == null ? "unknown" : actor.tenant().userId().toString(),
+                actor.requestId(), actor.traceId(), action, resourceType, resourceId, result, reason,
+                detail);
+    }
+
+    /** 定时任务等无登录用户的系统动作：actorType=system，仍写租户级审计。 */
+    public void recordSystem(TenantContext tenant, String action, String resourceType, String resourceId,
+                             String result, String reason, Map<String, Object> detail) {
+        if (!properties.enabled()) {
+            return;
+        }
+        send(tenant.tenantId(), "system", "system", null, tenant.traceId(), action, resourceType,
+                resourceId, result, reason, detail);
+    }
+
+    private void send(java.util.UUID tenantId, String actorType, String actorId, String requestId,
+                      String traceId, String action, String resourceType, String resourceId,
+                      String result, String reason, Map<String, Object> detail) {
+        AuditEventCommand event = new AuditEventCommand(
+                tenantId,
+                OffsetDateTime.now(ZoneOffset.UTC),
+                actorType,
+                actorId,
                 null,
                 null,
                 action,
@@ -59,8 +79,8 @@ public class AuditClient {
                 reason,
                 null,
                 null,
-                actor.requestId(),
-                actor.traceId(),
+                requestId,
+                traceId,
                 null,
                 null,
                 detail == null ? Map.of() : detail);
@@ -68,14 +88,14 @@ public class AuditClient {
         webClient.post()
                 .uri("/internal/v1/audit/events")
                 .header("X-Forge-Internal-Token", forgeProperties.internal().token())
-                .header("X-Forge-Tenant", actor.tenant().tenantId().toString())
+                .header("X-Forge-Tenant", tenantId.toString())
                 .contentType(MediaType.APPLICATION_JSON)
                 .bodyValue(List.of(event))
                 .retrieve()
                 .toBodilessEntity()
                 .timeout(Duration.ofMillis(properties.timeoutMs()))
                 .doOnError(error -> log.warn("审计写入失败 action={} tenant={}：{}",
-                        action, actor.tenant().tenantId(), error.getMessage()))
+                        action, tenantId, error.getMessage()))
                 .onErrorResume(error -> reactor.core.publisher.Mono.empty())
                 .subscribe();
     }

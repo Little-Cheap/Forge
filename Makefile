@@ -13,7 +13,7 @@ help:
 	@echo "  make migrate  执行 cp/audit/rt/kb/ch/gw 数据库迁移（含本地种子）"
 	@echo "  make run      后台启动四个服务（local profile）"
 	@echo "  make up       deps + build + migrate + run 一条命令拉起后端全栈"
-	@echo "  make verify   健康检查 + 审计/模型网关冒烟 + P1 知识问答闭环"
+	@echo "  make verify   健康检查 + P0/P1 冒烟 + P2 看板/报表/定时任务端到端验证"
 	@echo "  make console  启动前端控制台（Vite，默认 http://localhost:5173）"
 	@echo "  make console-check  前端 lint + 单测 + 生产构建"
 	@echo "  make down     停止服务并关闭依赖"

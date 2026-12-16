@@ -57,6 +57,14 @@ public final class ErrorCodes {
     public static final String CHANNEL_FEISHU_API_ERROR = "CHANNEL_FEISHU_API_ERROR";
     public static final String CHANNEL_TEST_FAILED = "CHANNEL_TEST_FAILED";
 
+    // P2 报表与看板：只允许追加，禁止改变既有语义。
+    public static final String REPORT_TEMPLATE_NOT_FOUND = "REPORT_TEMPLATE_NOT_FOUND";
+    public static final String REPORT_PARAMETER_INVALID = "REPORT_PARAMETER_INVALID";
+    public static final String REPORT_SCHEDULE_NOT_FOUND = "REPORT_SCHEDULE_NOT_FOUND";
+    public static final String REPORT_SCHEDULE_NAME_EXISTS = "REPORT_SCHEDULE_NAME_EXISTS";
+    public static final String REPORT_RUN_NOT_FOUND = "REPORT_RUN_NOT_FOUND";
+    public static final String REPORT_SEND_FAILED = "REPORT_SEND_FAILED";
+
     private ErrorCodes() {
     }
 }

@@ -10,6 +10,7 @@ import {
   ControlOutlined,
   DashboardOutlined,
   ExperimentOutlined,
+  FileTextOutlined,
   MessageOutlined,
   SearchOutlined,
   UserSwitchOutlined,
@@ -42,7 +43,10 @@ const NAV_ITEMS: MenuProps['items'] = [
   {
     type: 'group',
     label: '洞察',
-    children: [{ key: '/analytics/quality', icon: <DashboardOutlined />, label: '质量看板' }],
+    children: [
+      { key: '/analytics/quality', icon: <DashboardOutlined />, label: '质量看板' },
+      { key: '/analytics/reports', icon: <FileTextOutlined />, label: '报表中心' },
+    ],
   },
   {
     type: 'group',
@@ -89,6 +93,7 @@ const SELECTED_PREFIXES = [
   '/settings/audit',
   '/settings/feature-flags',
   '/analytics/quality',
+  '/analytics/reports',
   '/knowledge',
   '/ask',
 ];
@@ -121,6 +126,9 @@ function crumbs(pathname: string): string[] {
   }
   if (pathname.startsWith('/analytics/quality')) {
     return ['洞察', '质量看板'];
+  }
+  if (pathname.startsWith('/analytics/reports')) {
+    return ['洞察', '报表中心'];
   }
   if (pathname.startsWith('/ask')) {
     return ['工作台', '问答'];
@@ -177,7 +185,7 @@ export function AppShell() {
 
         <div className="side-foot">
           <div>V1 控制台 · develop</div>
-          <div>问答与知识库已接 forge-runtime；工单与看板待接入</div>
+          <div>问答、知识库、工单、看板与报表已接真实接口</div>
         </div>
       </Sider>
 

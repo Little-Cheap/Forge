@@ -168,6 +168,50 @@ export function apiPostForm<T>(path: string, form: FormData): Promise<T> {
   });
 }
 
+export interface DownloadedFile {
+  blob: Blob;
+  filename: string;
+}
+
+/** 下载 CSV 等二进制响应；错误仍按 RFC 9457 JSON 解析。 */
+export async function apiDownload(path: string): Promise<DownloadedFile> {
+  const url = `${API_BASE}${path}`;
+  let response: Response;
+  try {
+    response = await fetch(url, { headers: buildDevHeaders() });
+  } catch {
+    throw new ApiError({
+      status: 0,
+      code: 'NETWORK_ERROR',
+      title: '无法连接 forge-runtime',
+      detail: `请求 ${url} 未能到达运行时服务，请确认 8082 已启动或检查 Vite 代理。`,
+      network: true,
+    });
+  }
+  if (!response.ok) {
+    throw await toApiError(response);
+  }
+  const disposition = response.headers.get('Content-Disposition') ?? '';
+  const matched = /filename="?([^";]+)"?/.exec(disposition);
+  return {
+    blob: await response.blob(),
+    filename: matched?.[1] ?? 'report.csv',
+  };
+}
+
+/** 触发浏览器下载，返回实际文件名。 */
+export function saveDownloadedFile(file: DownloadedFile): string {
+  const href = URL.createObjectURL(file.blob);
+  const anchor = document.createElement('a');
+  anchor.href = href;
+  anchor.download = file.filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(href);
+  return file.filename;
+}
+
 export interface SseEvent {
   id?: string;
   event: string;

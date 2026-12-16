@@ -304,8 +304,110 @@ if [ -n "${TICKET_ID}" ]; then
 fi
 
 echo
+echo "== P2 质量看板：真实聚合 / 权限 =="
+QUALITY_RANGE="from=$(date -d '6 days ago' +%Y-%m-%d)&to=$(date +%Y-%m-%d)"
+check_body_contains "质量看板返回真实区间与概览" '"overview":{' \
+  "${RUNTIME}/api/v1/analytics/quality?${QUALITY_RANGE}" \
+  -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" -H "X-Forge-Roles: ${ROLES}"
+check_body_contains "质量看板包含趋势与渠道分布" '"trend":\[' \
+  "${RUNTIME}/api/v1/analytics/quality?${QUALITY_RANGE}" \
+  -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" -H "X-Forge-Roles: ${ROLES}"
+check_status "普通成员访问质量看板返回 403" \
+  "${RUNTIME}/api/v1/analytics/quality?${QUALITY_RANGE}" 403 \
+  -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_EMPLOYEE}" -H 'X-Forge-Roles: member'
+
+echo
+echo "== P2 报表：模板 / 参数化查询 / 分页 / CSV =="
+check_body_contains "内置模板包含质量概览" '"quality_overview"' \
+  "${RUNTIME}/api/v1/reports/templates" \
+  -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" -H "X-Forge-Roles: ${ROLES}"
+check_body_contains "内置模板包含工单明细" '"ticket_detail"' \
+  "${RUNTIME}/api/v1/reports/templates" \
+  -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" -H "X-Forge-Roles: ${ROLES}"
+check_body_contains "参数化查询返回列与总数" '"total":' \
+  "${RUNTIME}/api/v1/reports/query?templateKey=session_daily&page=1&pageSize=5&${QUALITY_RANGE}" \
+  -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" -H "X-Forge-Roles: ${ROLES}"
+check_status "未知模板返回 400" \
+  "${RUNTIME}/api/v1/reports/query?templateKey=no_such_template" 400 \
+  -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" -H "X-Forge-Roles: ${ROLES}"
+CSV_HEADERS="${TMP_DIR}/csv.headers"
+CSV_BODY="${TMP_DIR}/report.csv"
+CSV_CODE="$(curl -s -D "${CSV_HEADERS}" -o "${CSV_BODY}" -w '%{http_code}' \
+  "${RUNTIME}/api/v1/reports/export?templateKey=quality_overview&${QUALITY_RANGE}" \
+  -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" -H "X-Forge-Roles: ${ROLES}")"
+if [ "${CSV_CODE}" = "200" ] && grep -qi 'content-type: text/csv' "${CSV_HEADERS}" \
+    && grep -q '指标,数值,单位,口径' "${CSV_BODY}"; then
+  echo "PASS CSV 导出（中文表头 + text/csv）"
+  PASS=$((PASS + 1))
+else
+  echo "FAIL CSV 导出（HTTP ${CSV_CODE}）"
+  sed -n '1,6p' "${CSV_HEADERS}"
+  FAIL=$((FAIL + 1))
+fi
+
+echo
+echo "== P2 定时报表：创建 / 立即执行 / 状态 / 删除 =="
+SCHEDULE_NAME="verify-report-${STAMP}"
+SCHEDULE_JSON="${TMP_DIR}/schedule.json"
+SCHEDULE_CODE="$(curl -s -o "${SCHEDULE_JSON}" -w '%{http_code}' -X POST \
+  "${RUNTIME}/api/v1/reports/schedules" \
+  -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" \
+  -H "X-Forge-Roles: ${ROLES}" -H 'Content-Type: application/json' \
+  -d "{\"name\":\"${SCHEDULE_NAME}\",\"templateKey\":\"quality_overview\",\"channel\":\"web\",\"frequency\":\"daily\",\"hourOfDay\":9,\"timezone\":\"Asia/Shanghai\",\"recipients\":[{\"type\":\"user\",\"id\":\"${DEMO_AGENT}\"}],\"enabled\":false}")"
+SCHEDULE_ID="$(json_id "${SCHEDULE_JSON}")"
+if [ "${SCHEDULE_CODE}" = "201" ] && [ -n "${SCHEDULE_ID}" ]; then
+  echo "PASS 创建定时报表（${SCHEDULE_ID}）"
+  PASS=$((PASS + 1))
+else
+  echo "FAIL 创建定时报表（HTTP ${SCHEDULE_CODE}）"
+  sed -n '1,8p' "${SCHEDULE_JSON}"
+  FAIL=$((FAIL + 1))
+fi
+
+if [ -n "${SCHEDULE_ID}" ]; then
+  check_body_contains "定时任务列表包含新任务" "${SCHEDULE_NAME}" \
+    "${RUNTIME}/api/v1/reports/schedules?pageSize=50" \
+    -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" -H "X-Forge-Roles: ${ROLES}"
+  check_status "跨租户读取定时任务返回 404" \
+    "${RUNTIME}/api/v1/reports/schedules/${SCHEDULE_ID}" 404 \
+    -H "X-Forge-Tenant: ${OTHER_TENANT}" -H "X-Forge-User: ${DEMO_USER}" -H "X-Forge-Roles: ${ROLES}"
+
+  RUN_JSON="${TMP_DIR}/run.json"
+  RUN_CODE="$(curl -s -o "${RUN_JSON}" -w '%{http_code}' -X POST \
+    "${RUNTIME}/api/v1/reports/schedules/${SCHEDULE_ID}:run-now" \
+    -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" \
+    -H "X-Forge-Roles: ${ROLES}")"
+  RUN_ID="$(json_id "${RUN_JSON}")"
+  if [ "${RUN_CODE}" = "200" ] && [ -n "${RUN_ID}" ] \
+      && grep -Eq '"status":"(failed|succeeded)"' "${RUN_JSON}" \
+      && grep -q '"attempt":' "${RUN_JSON}"; then
+    echo "PASS 立即执行并记录状态（${RUN_ID}）"
+    PASS=$((PASS + 1))
+  else
+    echo "FAIL 立即执行定时报表（HTTP ${RUN_CODE}）"
+    sed -n '1,10p' "${RUN_JSON}"
+    FAIL=$((FAIL + 1))
+  fi
+
+  check_body_contains "执行记录可按任务过滤" "${RUN_ID:-report_run}" \
+    "${RUNTIME}/api/v1/reports/runs?scheduleId=${SCHEDULE_ID}&pageSize=20" \
+    -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" -H "X-Forge-Roles: ${ROLES}"
+
+  DELETE_CODE="$(curl -s -o /dev/null -w '%{http_code}' -X DELETE \
+    "${RUNTIME}/api/v1/reports/schedules/${SCHEDULE_ID}" \
+    -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" -H "X-Forge-Roles: ${ROLES}")"
+  if [ "${DELETE_CODE}" = "204" ]; then
+    echo "PASS 删除定时报表"
+    PASS=$((PASS + 1))
+  else
+    echo "FAIL 删除定时报表（HTTP ${DELETE_CODE}）"
+    FAIL=$((FAIL + 1))
+  fi
+fi
+
+echo
 echo "== P1 写操作审计 =="
-sleep 1
+sleep 2
 check_body_contains "审计包含 document.upload" 'document.upload' \
   "${API}/api/v1/audit-logs?action=document.upload"
 check_body_contains "审计包含 ask.message.send" 'ask.message.send' \
@@ -318,6 +420,23 @@ check_body_contains "审计包含 ticket.comment.create" 'ticket.comment.create'
   "${API}/api/v1/audit-logs?action=ticket.comment.create"
 check_body_contains "审计包含 ticket.status.change" 'ticket.status.change' \
   "${API}/api/v1/audit-logs?action=ticket.status.change"
+
+echo
+echo "== P2 报表与定时任务审计 =="
+check_body_contains "审计包含 report.export" 'report.export' \
+  "${API}/api/v1/audit-logs?action=report.export"
+check_body_contains "审计包含 report.schedule.create" 'report.schedule.create' \
+  "${API}/api/v1/audit-logs?action=report.schedule.create"
+check_body_contains "审计包含 report.schedule.delete" 'report.schedule.delete' \
+  "${API}/api/v1/audit-logs?action=report.schedule.delete"
+check_body_contains "审计包含 report.run.trigger" 'report.run.trigger' \
+  "${API}/api/v1/audit-logs?action=report.run.trigger"
+if [ -f "${RUN_JSON:-/nonexistent}" ] && grep -q '"status":"failed"' "${RUN_JSON}"; then
+  check_body_contains "系统执行失败写入审计" 'report.run.failed' \
+    "${API}/api/v1/audit-logs?action=report.run.failed"
+else
+  echo "SKIP 本次执行未失败（或未执行），跳过 report.run.failed 审计断言"
+fi
 
 echo
 echo "== 清理临时数据（尽力而为） =="

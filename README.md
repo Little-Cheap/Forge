@@ -8,10 +8,51 @@ P1 支持 txt/md 知识库摄取与 pgvector 检索、Mock/OpenAI 兼容模型�
 本轮**包含** `forge-console` React 控制台：问答页已接真实流式接口（引用、置信度、反馈、转人工），
 知识库页已接真实上传、列表、状态、重建索引与删除，工单工作台与详情页已接真实筛选、游标分页、
 指派、状态流转、公开评论/内部备注与 SLA；身份、租户、功能开关、审计与渠道健康继续走真实接口。
-仍**不包含**：工单 AI 摘要/建议回复、审批中心、质量看板、应用构建/部署执行（返回 501）、
-完整 Agent 工具调用循环与飞书渠道协议实现，相关位置用明确空状态占位，不伪造数据。
+P2 报表与看板已落地：质量看板接真实 SQL 聚合与 ECharts，报表中心支持内置模板、参数化查询、
+分页、CSV 导出与日/周定时推送（复用飞书出站、含重试与执行状态）。
+仍**不包含**：工单 AI 摘要/建议回复、审批中心、应用构建/部署执行（返回 501）、
+完整 Agent 工具调用循环，相关位置用明确空状态占位，不伪造数据。
 
-## 0. P1 知识问答与工单闭环（本次实现）
+## 0. P2 报表与看板（本次实现）
+
+| 能力 | 实现 |
+| --- | --- |
+| 指标聚合 | 会话量、消息量、兜底/无命中率、反馈好评率、转人工率、工单量/已解决/一次解决率、首次响应与解决时长中位数、首次响应与解决 SLA 达成率、渠道分布、按日趋势、兜底问题 Top 10、差评归因 |
+| 筛选口径 | 时间范围按租户时区（默认 `Asia/Shanghai`）自然日，转 UTC 半开区间；渠道 `web` / `feishu`；全部条件在 SQL 层过滤，不在前端或内存二次过滤 |
+| 多租户 | 所有查询 `tenant_id = ?` 且经 `TenantJdbc` 设置 `forge.tenant_id`；新表 `rt.report_schedule` / `rt.report_run` 启用 `ENABLE/FORCE ROW LEVEL SECURITY`；不引入 BYPASSRLS |
+| 内置模板 | `quality_overview` 质量概览、`session_daily` 日趋势、`ticket_detail` 工单明细、`ticket_breakdown` 工单分布、`ticket_sla` SLA 分析、`channel_summary` 渠道分布、`negative_feedback` 差评明细 |
+| 报表查询 | `GET /api/v1/reports/query`，参数 from/to/channel/status/priority/source/type + page/pageSize；列定义与分页信息随结果返回，前端不硬编码列 |
+| CSV 导出 | `GET /api/v1/reports/export`，UTF-8 BOM、RFC 4180 转义、中文表头；上限 `max-export-rows`（默认 20000），超限要求缩小范围，不静默截断；导出写审计 |
+| 定时报表 | 日/周频率、执行小时、时区、模板、筛选与接收人；日报统计昨天、周报统计过去 7 天；`rt.report_run` 记录 pending/running/succeeded/failed、尝试次数、下次重试、行数与错误 |
+| 飞书发送 | 运行时调用 channel-gateway 内部接口，复用 `ch.outbound_message` 与 notify_key 幂等；接收人支持成员（映射 open_id）与群 `chat_id`；未配置/未绑定视为失败并重试 |
+| 重试 | 默认最多 3 次，退避 60/300/900 秒；达到上限保留 failed 与错误原因，不伪造成功 |
+| 审计 | `report.export`、`report.schedule.create/update/delete`、`report.run.trigger/retry`、系统执行 `report.run.succeeded/failed` 写审计；不含会话正文、CSV 内容或接收人敏感信息 |
+| 控制台 | 质量看板接真实接口与 ECharts（趋势、工单、渠道、状态、差评）；新增「报表中心」页（模板、预览、分页、导出、定时任务管理、执行记录） |
+
+P2 关键接口：
+
+```text
+GET    /api/v1/analytics/quality?from=&to=&channel=
+GET    /api/v1/reports/templates
+GET    /api/v1/reports/query?templateKey=&from=&to=&channel=&status=&priority=&source=&type=&page=&pageSize=
+GET    /api/v1/reports/export?templateKey=&from=&to=...     (text/csv; attachment)
+GET    /api/v1/reports/recipients                           (租户管理员)
+GET    /api/v1/reports/schedules?page=&pageSize=
+POST   /api/v1/reports/schedules
+PUT    /api/v1/reports/schedules/{id}
+DELETE /api/v1/reports/schedules/{id}
+POST   /api/v1/reports/schedules/{id}:run-now
+GET    /api/v1/reports/runs?scheduleId=&status=&page=&pageSize=
+GET    /api/v1/reports/runs/{id}
+POST   /api/v1/reports/runs/{id}:retry
+POST   /internal/v1/reports/schedules:run-due               (外部调度器，按租户触发)
+POST   /internal/v1/channel-notifications/report            (渠道网关内部报表推送)
+```
+
+权限：质量看板与报表查看给 `tenant_admin` / `tenant_owner` / `operator` / `service_agent` /
+`service_supervisor`；定时任务管理与重试仅租户管理员；普通成员返回 403。
+
+## 0.1 P1 知识问答与工单闭环
 
 | 能力 | 实现 |
 | --- | --- |
@@ -348,9 +389,17 @@ make console
 - 审计日志只允许追加：迁移中撤销了应用角色对 `audit.audit_log` 的 UPDATE/DELETE。
 - 分区表已创建 2026-12 至 2027-02 的月分区；自动分区维护任务尚未实现（见第 10 节）。
 
-当前迁移统计：6 个 schema、9 个 Flyway 迁移文件 + 2 个本地种子（P1 新增 `rt.session_message`、
+当前迁移统计：6 个 schema、12 个 Flyway 迁移文件 + 3 个本地种子（P1 新增 `rt.session_message`、
 kb 文档列/索引，以及工单 `rt.ticket` / `rt.ticket_comment` / `rt.ticket_event` 与
-`rt.session.ticket_id/mode`）、61 条 RLS 策略。
+`rt.session.ticket_id/mode`；P2 新增 `rt.session_message.fallback`、`rt.report_schedule`、
+`rt.report_run` 与报表索引）、全库 60 条 RLS 策略（P2 新增 2 条）。
+另外把 `audit` 基线版本从 V2 调整为 V1000：cp 与 audit 共用 api 的 Flyway 历史表，
+原 cp V2 与 audit V2 会在启动时触发 “Found more than one migration with version 2”，
+调整后 `make migrate` 可在空库一次跑通。
+
+报表相关 RLS：`rt.report_schedule` 与 `rt.report_run` 均 `ENABLE/FORCE`，策略仍为
+`tenant_id = current_setting('forge.tenant_id', true)::uuid`；调度器按配置租户逐租户执行，
+不使用 BYPASSRLS，也不提供跨租户扫描 SQL。
 
 ## 8. 审计设计
 
@@ -367,44 +416,52 @@ kb 文档列/索引，以及工单 `rt.ticket` / `rt.ticket_comment` / `rt.ticke
   `ask.message.send`、`ask.feedback.submit`、`ticket.create`、`ticket.assign`、
   `ticket.status.change`、`ticket.comment.create`；审计内容只含资源 ID、分块数、置信度、耗时、
   工单状态与评论可见范围/长度等摘要，不记录问题、答案、评论正文与文档正文。
+- P2 报表审计：`report.export`（模板、区间、渠道、行数）、`report.schedule.create/update/delete`、
+  `report.run.trigger/retry` 由控制台用户触发；定时执行以 `actorType=system` 写入
+  `report.run.succeeded/failed`（模板、尝试次数、是否重试、错误摘要）。不记录 CSV 内容、
+  接收人 open_id 与会话正文。
 - 审计失败不会回滚业务，但会记录 ERROR 日志与 `forge_audit_write_failures_total` 指标；
   Outbox 重试在 M1 实现。
 
 ## 9. 验证结果（本地实测）
 
-- `mvn test`：24 个用例通过（ArchUnit 3、审计哈希链 2、Mock Embedding 3、分块 4、提示词/置信度 2、
-  工单 SLA 4、工单状态机/权限 6）。
-- `forge-console`：`npm run lint` 0 error、`npm test` 11 个用例通过、`npm run build` 通过。
-- 数据库：P1 迁移 `rt.flyway_schema_history` 中 V1–V5 全部 `success=t`；
-  `rt.session_message`、`rt.ticket`、`rt.ticket_comment`、`rt.ticket_event`、`kb.document`、
-  `kb.document_chunk`、`rt.session`、`kb.knowledge_base` 均为 `rowsecurity=t`、`forcerowsecurity=t`。
-- 工单迁移与 RLS 专项验证：在本机 PostgreSQL 17 上执行 V5 与最小 `rt.session` 基线，11/11 通过
-  （三张工单表启用 FORCE RLS；租户 A 可见；租户 B 与无租户上下文返回 0 行；跨租户插入被拒绝）。
-- 工单接口端到端验证：本机 PostgreSQL 17 上以 `float8[]` 临时替代 pgvector 启动 api/runtime，跑通
-  会话转人工（自动带入问题与 1 条引用、`mode=human`、回写 `ticket_id`）→ 成员可见/`queue=all` 403 →
-  管理员指派 → 坐席内部备注（成员详情不可见）→ 待确认 → 成员确认解决/关闭/重开（`reopenCount=1`）→
-  游标分页两页无重复 → 跨租户 404 → 四个工单审计动作可查。原始 V5 迁移本身另在真实 PG 上校验通过。
-- `tools/verify.sh` 已扩展工单闭环用例：转人工创建、列表/统计、跨租户 404、普通用户越权 403、
-  管理员指派、坐席内部备注、解决/关闭/重开与 `reopenCount`、四个工单审计动作。
-  注意：本开发环境没有 Docker，未执行完整 `make verify`；脚本需在具备 Docker 的机器上跑一遍。
-- RLS 直连验证（以 `forge_runtime` 角色）：未设置 `forge.tenant_id` 时 `kb.document` / `rt.ticket`
-  返回 0 行；设置 demo 租户可见数据；设置其他租户返回 0 行。
-- 审计内容实测只含资源 ID、分块数、置信度、耗时、工单状态与评论长度，不含问题/答案/评论/文档正文。
-- OpenAI 兼容 Provider：用本地假上游（SSE chat + 1024 维 embeddings）验证了别名路由、
-  `/v1/gateway/status` 标注（`provider=openai-compatible, mock=false`）、非流式与流式对话；
-  尚未使用真实 OpenAI/企业网关密钥联调。
+- `mvn test`：71 个用例通过（ArchUnit 3、审计哈希链 2、Mock Embedding 3、分块 4、提示词/置信度 2、
+  工单 SLA 4、工单状态机/权限 6、P2 报表时间范围/周期/CSV/摘要 14，另有渠道网关 33 个
+  协议/路由/卡片用例）。本轮在本机 Temurin 21 + Maven 3.9.9 上实测 `BUILD SUCCESS`。
+- `forge-console`：`npm run lint` 0 error（stylelint 通过）、`npm test` 16 个用例通过、
+  `npm run build` 通过；ECharts 独立 vendor chunk（520KB / gzip 175KB）。
+- 数据库：在本机 PostgreSQL 17.12 + pgvector 0.8.0 上执行全部 Flyway 迁移，
+  `rt.flyway_schema_history` V1–V6 全部 `success=t`；`rt.report_schedule`、`rt.report_run`
+  均为 `rowsecurity=t`、`forcerowsecurity=t`；全库 60 条 RLS 策略。
+- RLS 直连验证（以 `forge_runtime` 角色）：demo 租户可见 3 条定时任务 / 3 条执行记录，
+  其他租户均为 0；在 demo 上下文插入其他租户报表任务被 RLS `WITH CHECK` 拒绝。
+- `tools/verify.sh`：本机真实四服务 + PostgreSQL 上 **PASS=57 FAIL=0**，覆盖 P0/P1 既有链路与
+  P2 看板权限、7 个报表模板、参数化分页、CSV、定时任务 CRUD/立即执行/执行记录、跨租户 404、
+  报表审计与系统执行审计。
+- P2 专项实测：
+  - 真实调用问答接口创建会话并提交差评后，看板返回 `sessionCount=1`、`messageCount=2`、
+    `fallbackRate=1.0`、`negativeFeedback=1`、`positiveRate=0`，与数据库一致；删除会话后
+    会话、消息、反馈同时从指标中排除。
+  - 将定时任务 `next_run_at` 置为过去并调用内部调度接口，返回 `created=1`；run 记录
+    `period=昨天`、`status=failed`、`attempt=1`、`nextRetryAt=+60s`、`error=channel_not_configured`
+    （本机未配置飞书应用，未伪造送达）；再次触发后 `attempt=2`、退避 300 秒。
+  - 导出 `quality_overview` 返回 `Content-Type: text/csv;charset=UTF-8`、附件文件名与 UTF-8 BOM，
+    中文表头和真实数值正确。
+  - 控制台质量看板与报表中心在 1500px 视口截图确认：统计卡为真实数字、ECharts 趋势/渠道/工单图
+    正常渲染；报表中心可切换模板（工单明细列变化）、切换定时任务标签、显示失败执行记录，无 500。
+- P1 既有验证保留：工单迁移与 RLS 专项、工单端到端、OpenAI 兼容 Provider 假上游、SSE 断线不落半条答案。
+  注意：本开发环境没有 Docker，未执行 Compose 版 `make deps`；`make verify` 脚本已在本机
+  PostgreSQL 17 + 四服务上完整跑通。
 
-复现：
+复现（无 Docker 时）：
 
 ```bash
-make deps && make build && make migrate && make run && make verify
+# 准备 PostgreSQL：建库 forge，执行 deploy/compose/postgres/init/01-init-schemas.sql
+# 准备 Redis：本地 6379
+make build && make migrate && make run && make verify
 ```
 
-集成测试（需要 Docker）：
-
-```bash
-mvn -pl forge-api -am -DexcludedGroups= -Dgroups=integration test
-```
+有 Docker 时：`make deps && make build && make migrate && make run && make verify`
 
 ## 10. 与架构文档的偏差与未完成项
 
@@ -442,6 +499,13 @@ mvn -pl forge-api -am -DexcludedGroups= -Dgroups=integration test
 | 插件模块 | 只创建 `forge-plugin-spi`；`forge-plugin-model/tool/channel` 待首个真实适配器出现时创建 | M2/M5/M6 |
 | 镜像 | 未配置 Jib/CI | 部署阶段补充 |
 | 文档表结构偏差 | `cp.team_member` 增加 `tenant_id` 以满足 RLS 规则；`cp.app*` 按 07 文档不迁移 | 与架构师确认后回写文档 |
+| 报表分页 | 报表查询使用 `page/pageSize`（offset），便于报表页码与总数展示；与 08 文档通用接口的游标分页不同，已限制 `pageSize ≤ 200` 且导出上限 20000 行 | 需要超大结果集时改键集分页 |
+| 定时任务租户发现 | RLS 下运行时不能跨租户扫描，调度器只遍历 `forge.report.scheduler.tenant-ids`；生产由外部调度器按租户调用内部接口 | 平台任务编排接入后由平台按租户触发 |
+| 飞书报表内容 | 推送摘要文本 + 控制台链接，不直接发 CSV 附件（channel-gateway 尚无飞书文件上传） | 接入飞书文件上传后发送 CSV |
+| 定时报表时间范围 | 日报固定昨天、周报过去 7 天；不支持「本月」等自定义周期 | 增加 cron/周期表达式 |
+| SLA 口径 | 首次响应与解决 SLA 未扣除挂起时长，也没有工作日历；解决 SLA 分母为已解决工单 | 增加 SLA 暂停/恢复与工作日历 |
+| 成本指标 | 模型网关未写 `gw.usage_record`，看板不展示成本，避免展示未经核对的数据 | M4 计量后接入 |
+| 报表结果存储 | 只存 run 元数据与摘要，不存完整 CSV；下载时按参数重新查询，保证数据不副本扩散 | 大报表可落对象存储并签名下载 |
 
 ## 11. 下一步
 
@@ -455,3 +519,5 @@ mvn -pl forge-api -am -DexcludedGroups= -Dgroups=integration test
    `source=feishu_dm/feishu_group`，工单上下文记录群名与消息链接。
 8. 工单 P1.5：审批单与内容快照、AI 摘要/建议回复、24h 去重、自动分派与 SLA 暂停/升级。
 9. 控制台质量看板与工单指标口径；引用支持跳转原文页；SSE 支持断线续传。
+10. P2 后续：模型成本看板（`gw.usage_record`）、报表模板参数化列/分组、飞书 CSV 附件、
+    报表订阅按角色/用户组展开、定时任务分布式锁与错过补偿。

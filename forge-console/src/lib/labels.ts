@@ -151,6 +151,13 @@ export function ticketEventLabel(type?: string | null): string {
   return type ? (TICKET_EVENT_LABELS[type] ?? type) : '—';
 }
 
+export function ticketPriorityLabel(priority?: string | null): string {
+  if (!priority) {
+    return '—';
+  }
+  return ({ P0: 'P0 紧急', P1: 'P1 高', P2: 'P2 中', P3: 'P3 低' } as Record<string, string>)[priority] ?? priority;
+}
+
 export function roleLabel(role: string): string {
   return ROLE_LABELS[role] ?? role;
 }
@@ -169,4 +176,58 @@ export function auditActionLabel(action?: string | null): string {
 
 export function auditResourceLabel(resourceType?: string | null): string {
   return resourceType ? (AUDIT_RESOURCE_LABELS[resourceType] ?? resourceType) : '—';
+}
+
+// ---------- P2 报表与看板 ----------
+
+export const FEEDBACK_REASON_LABELS: Record<string, string> = {
+  inaccurate: '不准确',
+  incomplete: '不完整',
+  outdated: '过时',
+  irrelevant: '不相关',
+  unspecified: '未标注',
+};
+
+export const SESSION_CHANNEL_LABELS: Record<string, string> = {
+  web: 'Web',
+  feishu: '飞书',
+};
+
+export const REPORT_FREQUENCY_LABELS: Record<string, string> = {
+  daily: '每日',
+  weekly: '每周',
+};
+
+export const REPORT_RUN_STATUS_LABELS: Record<string, string> = {
+  pending: '待执行',
+  running: '执行中',
+  succeeded: '已送达',
+  failed: '失败',
+};
+
+export const REPORT_RUN_STATUS_COLORS: Record<string, string> = {
+  pending: 'gold',
+  running: 'blue',
+  succeeded: 'green',
+  failed: 'red',
+};
+
+export function feedbackReasonLabel(reason?: string | null): string {
+  return reason ? (FEEDBACK_REASON_LABELS[reason] ?? reason) : '—';
+}
+
+export function sessionChannelLabel(channel?: string | null): string {
+  return channel ? (SESSION_CHANNEL_LABELS[channel] ?? channel) : '—';
+}
+
+export function reportFrequencyLabel(frequency?: string | null): string {
+  return frequency ? (REPORT_FREQUENCY_LABELS[frequency] ?? frequency) : '—';
+}
+
+export function reportRunStatusLabel(status?: string | null): string {
+  return status ? (REPORT_RUN_STATUS_LABELS[status] ?? status) : '—';
+}
+
+export function reportRunStatusColor(status?: string | null): string {
+  return status ? (REPORT_RUN_STATUS_COLORS[status] ?? 'default') : 'default';
 }

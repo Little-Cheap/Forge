@@ -1,5 +1,17 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { apiDelete, apiGet, apiPatch, apiPost, apiPostForm, apiPut, channelGet, channelPost, channelPut } from './client';
+import {
+  apiDelete,
+  apiDownload,
+  apiGet,
+  apiPatch,
+  apiPost,
+  apiPostForm,
+  apiPut,
+  channelGet,
+  channelPost,
+  channelPut,
+  saveDownloadedFile,
+} from './client';
 import type {
   AskMessageView,
   AskSessionView,
@@ -23,6 +35,15 @@ import type {
   MemberView,
   MeResponse,
   PageResponse,
+  QualityMetrics,
+  QualityQuery,
+  ReportQuery,
+  ReportResult,
+  ReportRunQuery,
+  ReportRunView,
+  ReportScheduleRequest,
+  ReportScheduleView,
+  ReportTemplateView,
   SaveChannelAppRequest,
   TenantView,
   TicketCommentView,
@@ -54,6 +75,12 @@ const keys = {
   ticketStats: ['tickets', 'stats'] as const,
   ticket: (ticketId: string) => ['tickets', ticketId] as const,
   ticketAssignees: ['tickets', 'assignees'] as const,
+  quality: (query: QualityQuery) => ['analytics', 'quality', query] as const,
+  reportTemplates: ['reports', 'templates'] as const,
+  reportQuery: (query: ReportQuery) => ['reports', 'query', query] as const,
+  reportSchedules: ['reports', 'schedules'] as const,
+  reportRuns: (query: ReportRunQuery) => ['reports', 'runs', query] as const,
+  reportRecipients: ['reports', 'recipients'] as const,
 };
 
 export function useMe() {
@@ -452,6 +479,195 @@ export function useAddTicketComment() {
     onSuccess: (comment) => {
       void queryClient.invalidateQueries({ queryKey: keys.tickets });
       void queryClient.invalidateQueries({ queryKey: keys.ticket(comment.ticketId) });
+    },
+  });
+}
+
+// ---------- P2 质量看板 ----------
+
+export function buildQualityPath(query: QualityQuery): string {
+  const params = new URLSearchParams();
+  if (query.from) {
+    params.set('from', query.from);
+  }
+  if (query.to) {
+    params.set('to', query.to);
+  }
+  if (query.channel) {
+    params.set('channel', query.channel);
+  }
+  const suffix = params.toString();
+  return suffix ? `/api/v1/analytics/quality?${suffix}` : '/api/v1/analytics/quality';
+}
+
+export function useQualityMetrics(query: QualityQuery) {
+  return useQuery({
+    queryKey: keys.quality(query),
+    queryFn: ({ signal }) => apiGet<QualityMetrics>(buildQualityPath(query), signal),
+    placeholderData: keepPreviousData,
+  });
+}
+
+// ---------- P2 报表中心 ----------
+
+export function buildReportQueryPath(query: ReportQuery): string {
+  const params = new URLSearchParams();
+  const append = (key: string, value: string | number | undefined) => {
+    if (value !== undefined && value !== '') {
+      params.set(key, String(value));
+    }
+  };
+  append('templateKey', query.templateKey);
+  append('from', query.from);
+  append('to', query.to);
+  append('channel', query.channel);
+  append('status', query.status);
+  append('priority', query.priority);
+  append('source', query.source);
+  append('type', query.type);
+  append('page', query.page);
+  append('pageSize', query.pageSize);
+  return `/api/v1/reports/query?${params.toString()}`;
+}
+
+export function buildReportExportPath(query: Omit<ReportQuery, 'page' | 'pageSize'>): string {
+  const params = new URLSearchParams();
+  const append = (key: string, value: string | undefined) => {
+    if (value !== undefined && value !== '') {
+      params.set(key, value);
+    }
+  };
+  append('templateKey', query.templateKey);
+  append('from', query.from);
+  append('to', query.to);
+  append('channel', query.channel);
+  append('status', query.status);
+  append('priority', query.priority);
+  append('source', query.source);
+  append('type', query.type);
+  return `/api/v1/reports/export?${params.toString()}`;
+}
+
+export function useReportTemplates() {
+  return useQuery({
+    queryKey: keys.reportTemplates,
+    queryFn: ({ signal }) => apiGet<ReportTemplateView[]>('/api/v1/reports/templates', signal),
+    staleTime: 5 * 60_000,
+  });
+}
+
+export function useReportQuery(query: ReportQuery) {
+  return useQuery({
+    queryKey: keys.reportQuery(query),
+    queryFn: ({ signal }) => apiGet<ReportResult>(buildReportQueryPath(query), signal),
+    enabled: Boolean(query.templateKey),
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useDownloadReport() {
+  return useMutation({
+    mutationFn: async (query: Omit<ReportQuery, 'page' | 'pageSize'>) => {
+      const file = await apiDownload(buildReportExportPath(query));
+      saveDownloadedFile(file);
+      return file.filename;
+    },
+  });
+}
+
+export function useReportSchedules(enabled = true) {
+  return useQuery({
+    queryKey: keys.reportSchedules,
+    queryFn: ({ signal }) =>
+      apiGet<PageResponse<ReportScheduleView>>('/api/v1/reports/schedules?pageSize=100', signal),
+    enabled,
+    retry: 0,
+  });
+}
+
+export function useReportRecipients(enabled: boolean) {
+  return useQuery({
+    queryKey: keys.reportRecipients,
+    queryFn: ({ signal }) => apiGet<MemberView[]>('/api/v1/reports/recipients', signal),
+    enabled,
+    retry: 0,
+  });
+}
+
+export function useCreateReportSchedule() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (request: ReportScheduleRequest) =>
+      apiPost<ReportScheduleView>('/api/v1/reports/schedules', request),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: keys.reportSchedules });
+      void queryClient.invalidateQueries({ queryKey: keys.auditLogs });
+    },
+  });
+}
+
+export function useUpdateReportSchedule() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, request }: { id: string; request: ReportScheduleRequest }) =>
+      apiPut<ReportScheduleView>(`/api/v1/reports/schedules/${id}`, request),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: keys.reportSchedules });
+      void queryClient.invalidateQueries({ queryKey: keys.auditLogs });
+    },
+  });
+}
+
+export function useDeleteReportSchedule() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => apiDelete(`/api/v1/reports/schedules/${id}`),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: keys.reportSchedules });
+      void queryClient.invalidateQueries({ queryKey: keys.auditLogs });
+    },
+  });
+}
+
+export function useRunReportNow() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) =>
+      apiPost<ReportRunView>(`/api/v1/reports/schedules/${id}:run-now`),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: keys.reportSchedules });
+      void queryClient.invalidateQueries({ queryKey: ['reports', 'runs'] });
+      void queryClient.invalidateQueries({ queryKey: keys.auditLogs });
+    },
+  });
+}
+
+export function useReportRuns(query: ReportRunQuery) {
+  return useQuery({
+    queryKey: keys.reportRuns(query),
+    queryFn: ({ signal }) => {
+      const params = new URLSearchParams();
+      if (query.scheduleId) {
+        params.set('scheduleId', query.scheduleId);
+      }
+      if (query.status) {
+        params.set('status', query.status);
+      }
+      params.set('page', String(query.page ?? 1));
+      params.set('pageSize', String(query.pageSize ?? 20));
+      return apiGet<PageResponse<ReportRunView>>(`/api/v1/reports/runs?${params.toString()}`, signal);
+    },
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useRetryReportRun() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => apiPost<ReportRunView>(`/api/v1/reports/runs/${id}:retry`),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['reports', 'runs'] });
+      void queryClient.invalidateQueries({ queryKey: keys.reportSchedules });
     },
   });
 }

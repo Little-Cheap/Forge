@@ -433,3 +433,194 @@ export interface CreateTicketCommentRequest {
   body: string;
   visibility?: 'public' | 'internal';
 }
+
+// ---------- P2 质量看板 ----------
+
+export interface QualityOverview {
+  sessionCount: number;
+  messageCount: number;
+  userMessageCount: number;
+  assistantMessageCount: number;
+  fallbackAnswers: number;
+  fallbackRate: number | null;
+  positiveFeedback: number;
+  negativeFeedback: number;
+  positiveRate: number | null;
+  transferredSessions: number;
+  transferRate: number | null;
+  ticketCount: number;
+  resolvedTickets: number;
+  firstResolvedTickets: number;
+  firstResolveRate: number | null;
+  firstResponseP50Seconds: number | null;
+  resolutionP50Seconds: number | null;
+  firstResponseSlaMet: number;
+  firstResponseSlaEligible: number;
+  firstResponseSlaRate: number | null;
+  resolveSlaMet: number;
+  resolveSlaEligible: number;
+  resolveSlaRate: number | null;
+  p50LatencyMs: number | null;
+}
+
+export interface QualityBucket {
+  key: string;
+  count: number;
+}
+
+export interface QualityChannelBucket {
+  channel: string;
+  sessions: number;
+  messages: number;
+  fallbackAnswers: number;
+  fallbackRate: number | null;
+  positive: number;
+  negative: number;
+  positiveRate: number | null;
+  tickets: number;
+}
+
+export interface QualityTrendPoint {
+  date: string;
+  sessions: number;
+  messages: number;
+  fallbackAnswers: number;
+  tickets: number;
+  resolvedTickets: number;
+}
+
+export interface QualityFallbackQuestion {
+  question: string;
+  count: number;
+}
+
+export interface QualityMetrics {
+  range: { from: string; to: string; timezone: string };
+  overview: QualityOverview;
+  ticketByStatus: QualityBucket[];
+  ticketBySource: QualityBucket[];
+  ticketByPriority: QualityBucket[];
+  channelDistribution: QualityChannelBucket[];
+  trend: QualityTrendPoint[];
+  fallbackQuestions: QualityFallbackQuestion[];
+  negativeFeedbackReasons: QualityBucket[];
+}
+
+export interface QualityQuery {
+  from?: string;
+  to?: string;
+  channel?: '' | 'web' | 'feishu';
+}
+
+// ---------- P2 报表中心 ----------
+
+export type ReportColumnType = 'STRING' | 'NUMBER' | 'PERCENT' | 'DATE' | 'DATETIME' | 'BOOLEAN';
+
+export interface ReportColumn {
+  key: string;
+  title: string;
+  type: ReportColumnType;
+}
+
+export interface ReportTemplateView {
+  key: string;
+  name: string;
+  description: string;
+  columns: ReportColumn[];
+}
+
+export interface ReportResult {
+  templateKey: string;
+  templateName: string;
+  range: { from: string; to: string; timezone: string };
+  columns: ReportColumn[];
+  rows: Array<Record<string, unknown>>;
+  total: number;
+  page: number;
+  pageSize: number;
+  generatedAt: string;
+}
+
+export interface ReportQuery {
+  templateKey: string;
+  from?: string;
+  to?: string;
+  channel?: string;
+  status?: string;
+  priority?: string;
+  source?: string;
+  type?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+export type ReportFrequency = 'daily' | 'weekly';
+
+export interface ReportRecipient {
+  type: 'user' | 'chat';
+  id: string;
+}
+
+export interface ReportScheduleView {
+  id: string;
+  name: string;
+  templateKey: string;
+  templateName: string;
+  params: Record<string, string>;
+  frequency: ReportFrequency;
+  dayOfWeek: number | null;
+  hourOfDay: number;
+  timezone: string;
+  recipients: ReportRecipient[];
+  enabled: boolean;
+  nextRunAt: string | null;
+  lastRunAt: string | null;
+  lastStatus: string | null;
+  lastError: string | null;
+  createdBy: string | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+}
+
+export interface ReportScheduleRequest {
+  name: string;
+  templateKey: string;
+  channel?: string;
+  status?: string;
+  priority?: string;
+  source?: string;
+  type?: string;
+  frequency: ReportFrequency;
+  dayOfWeek?: number | null;
+  hourOfDay: number;
+  timezone?: string;
+  recipients: ReportRecipient[];
+  enabled: boolean;
+}
+
+export interface ReportRunView {
+  id: string;
+  scheduleId: string | null;
+  templateKey: string;
+  templateName: string;
+  params: Record<string, string>;
+  periodStart: string;
+  periodEnd: string;
+  status: 'pending' | 'running' | 'succeeded' | 'failed';
+  attempt: number;
+  maxAttempts: number;
+  nextRetryAt: string | null;
+  rowCount: number | null;
+  summary: Record<string, unknown>;
+  error: string | null;
+  startedAt: string | null;
+  finishedAt: string | null;
+  createdAt: string | null;
+}
+
+export interface ReportRunQuery {
+  scheduleId?: string;
+  status?: string;
+  page?: number;
+  pageSize?: number;
+}
