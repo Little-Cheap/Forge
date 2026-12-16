@@ -1413,3 +1413,18 @@ code,
   height: 560px;
   border: 0;
 }
+
+/* P4 多智能体：运行追踪的原始 JSON 与可点击行 */
+.trace-pre {
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  max-height: 260px;
+  overflow: auto;
+  border: 1px solid rgb(0 0 0 / 6%);
+  border-radius: 8px;
+  background: #f7f8fa;
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

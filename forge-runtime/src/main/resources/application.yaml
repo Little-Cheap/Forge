@@ -86,6 +86,17 @@ forge:
     medium-confidence: 0.30
     max-citations: 6
     max-question-chars: 4000
+  run:
+    api-base-url: ${FORGE_API_URL:http://localhost:8081}
+    catalog-timeout-ms: ${FORGE_RUN_CATALOG_TIMEOUT_MS:2000}
+    model-timeout-ms: ${FORGE_RUN_MODEL_TIMEOUT_MS:60000}
+    core-pool-size: ${FORGE_RUN_CORE_POOL:4}
+    max-pool-size: ${FORGE_RUN_MAX_POOL:8}
+    queue-capacity: ${FORGE_RUN_QUEUE:50}
+    max-concurrent-per-tenant: ${FORGE_RUN_MAX_CONCURRENT_PER_TENANT:2}
+    max-runs-per-day: ${FORGE_RUN_MAX_PER_DAY:100}
+    max-attempts: ${FORGE_RUN_MAX_ATTEMPTS:3}
+    step-attempts: ${FORGE_RUN_STEP_ATTEMPTS:2}
   report:
     timezone: ${FORGE_REPORT_TIMEZONE:Asia/Shanghai}
     default-days: ${FORGE_REPORT_DEFAULT_DAYS:7}

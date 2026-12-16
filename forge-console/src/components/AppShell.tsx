@@ -13,6 +13,8 @@ import {
   ExperimentOutlined,
   FileTextOutlined,
   MessageOutlined,
+  PlayCircleOutlined,
+  RobotOutlined,
   SearchOutlined,
   UserSwitchOutlined,
 } from '@ant-design/icons';
@@ -35,6 +37,15 @@ const NAV_ITEMS: MenuProps['items'] = [
       { key: '/apps', icon: <AppstoreOutlined />, label: '应用' },
       { key: '/ask', icon: <MessageOutlined />, label: '问答' },
       { key: '/service/tickets', icon: <ContainerOutlined />, label: '工单' },
+    ],
+  },
+  {
+    type: 'group',
+    label: '智能体',
+    children: [
+      { key: '/agents', icon: <RobotOutlined />, label: 'Agent 工作室' },
+      { key: '/teams', icon: <ApartmentOutlined />, label: '团队编排' },
+      { key: '/runs', icon: <PlayCircleOutlined />, label: '运行记录' },
     ],
   },
   {
@@ -65,22 +76,12 @@ const NAV_ITEMS: MenuProps['items'] = [
     label: '后续期次',
     children: [
       {
-        key: 'future-agent',
-        icon: <ApartmentOutlined />,
-        disabled: true,
-        label: (
-          <span className="nav-label">
-            Agent 工作室 <span className="nav-tag">P2</span>
-          </span>
-        ),
-      },
-      {
         key: 'future-eval',
         icon: <ExperimentOutlined />,
         disabled: true,
         label: (
           <span className="nav-label">
-            评测与发布 <span className="nav-tag">P2</span>
+            评测与发布 <span className="nav-tag">P5</span>
           </span>
         ),
       },
@@ -97,6 +98,9 @@ const SELECTED_PREFIXES = [
   '/analytics/quality',
   '/analytics/reports',
   '/knowledge',
+  '/agents',
+  '/teams',
+  '/runs',
   '/apps',
   '/ask',
 ];
@@ -132,6 +136,18 @@ function crumbs(pathname: string): string[] {
   }
   if (pathname.startsWith('/analytics/reports')) {
     return ['洞察', '报表中心'];
+  }
+  if (pathname.startsWith('/agents')) {
+    return ['智能体', 'Agent 工作室'];
+  }
+  if (pathname.startsWith('/teams')) {
+    return ['智能体', '团队编排'];
+  }
+  if (pathname.startsWith('/runs/')) {
+    return ['智能体', '运行记录', '追踪'];
+  }
+  if (pathname.startsWith('/runs')) {
+    return ['智能体', '运行记录'];
   }
   if (pathname.startsWith('/apps/')) {
     return ['业务', '应用', '详情'];
@@ -194,7 +210,7 @@ export function AppShell() {
 
         <div className="side-foot">
           <div>V1 控制台 · develop</div>
-          <div>应用生成、一键部署、问答、工单与报表已接真实接口</div>
+          <div>应用生成、一键部署、问答、工单、报表与多智能体已接真实接口</div>
         </div>
       </Sider>
 

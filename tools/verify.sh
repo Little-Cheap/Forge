@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 本地冒烟验证：健康检查、租户隔离、配置写入审计、Mock 模型，以及 P1 知识问答闭环。
+# 本地冒烟验证：健康检查、租户隔离、配置写入审计、Mock 模型，以及 P1-P4 闭环（含多智能体运行）。
 set -uo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -583,6 +583,158 @@ if [ -n "${APP_ID}" ]; then
 fi
 
 echo
+echo "== P4 多智能体：Agent / 团队 / Run / 追踪 =="
+P4_COORD_JSON="${TMP_DIR}/p4-coord.json"
+P4_COORD_CODE="$(curl -s -o "${P4_COORD_JSON}" -w '%{http_code}' -X POST "${API}/api/v1/agents" \
+  -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" \
+  -H "X-Forge-Roles: ${ROLES}" -H 'Content-Type: application/json' \
+  -d "{\"key\":\"verify-coord-${STAMP}\",\"name\":\"验证协调者-${STAMP}\",\"templateKey\":\"task_coordinator\",\"modelAlias\":\"forge-standard\",\"visibility\":\"tenant\",\"maxTurns\":4,\"maxSteps\":16,\"timeoutSeconds\":120,\"maxTokensPerRun\":40000}")"
+P4_COORD_ID="$(json_id "${P4_COORD_JSON}")"
+if [ "${P4_COORD_CODE}" = "201" ] && [ -n "${P4_COORD_ID}" ]; then
+  echo "PASS 手动创建 Agent 并发布 v1（${P4_COORD_ID}）"
+  PASS=$((PASS + 1))
+else
+  echo "FAIL 手动创建 Agent（HTTP ${P4_COORD_CODE}）"
+  sed -n '1,8p' "${P4_COORD_JSON}"
+  FAIL=$((FAIL + 1))
+fi
+
+P4_MEMBER_JSON="${TMP_DIR}/p4-member.json"
+P4_MEMBER_CODE="$(curl -s -o "${P4_MEMBER_JSON}" -w '%{http_code}' -X POST "${API}/api/v1/agents" \
+  -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" \
+  -H "X-Forge-Roles: ${ROLES}" -H 'Content-Type: application/json' \
+  -d "{\"key\":\"verify-analyst-${STAMP}\",\"name\":\"验证分析员-${STAMP}\",\"templateKey\":\"research_analyst\",\"modelAlias\":\"forge-standard\",\"visibility\":\"tenant\"}")"
+P4_MEMBER_ID="$(json_id "${P4_MEMBER_JSON}")"
+if [ "${P4_MEMBER_CODE}" = "201" ] && [ -n "${P4_MEMBER_ID}" ]; then
+  echo "PASS 从模板创建 Agent（${P4_MEMBER_ID}）"
+  PASS=$((PASS + 1))
+else
+  echo "FAIL 从模板创建 Agent（HTTP ${P4_MEMBER_CODE}）"
+  sed -n '1,8p' "${P4_MEMBER_JSON}"
+  FAIL=$((FAIL + 1))
+fi
+
+P4_BATCH_JSON="${TMP_DIR}/p4-batch.json"
+P4_BATCH_CODE="$(curl -s -o "${P4_BATCH_JSON}" -w '%{http_code}' -X POST "${API}/api/v1/agents/batch" \
+  -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" \
+  -H "X-Forge-Roles: ${ROLES}" -H 'Content-Type: application/json' \
+  -d "{\"templateKey\":\"report_writer\",\"count\":2,\"keyPrefix\":\"vw-${STAMP}\",\"namePrefix\":\"验证撰写员-${STAMP}\",\"modelAlias\":\"forge-standard\"}")"
+P4_BATCH_IDS="$(grep -o '"id":"[^"]*"' "${P4_BATCH_JSON}" | wc -l | tr -d ' ')"
+if [ "${P4_BATCH_CODE}" = "201" ] && [ "${P4_BATCH_IDS}" = "2" ]; then
+  echo "PASS 模板驱动批量生成 2 个 Agent"
+  PASS=$((PASS + 1))
+else
+  echo "FAIL 模板批量生成（HTTP ${P4_BATCH_CODE}, ids=${P4_BATCH_IDS}）"
+  sed -n '1,8p' "${P4_BATCH_JSON}"
+  FAIL=$((FAIL + 1))
+fi
+P4_BATCH_AGENT_ID="$(json_id "${P4_BATCH_JSON}")"
+
+if [ -n "${P4_COORD_ID}" ] && [ -n "${P4_MEMBER_ID}" ] && [ -n "${P4_BATCH_AGENT_ID}" ]; then
+  P4_TEAM_JSON="${TMP_DIR}/p4-team.json"
+  P4_TEAM_CODE="$(curl -s -o "${P4_TEAM_JSON}" -w '%{http_code}' -X POST "${API}/api/v1/teams" \
+    -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" \
+    -H "X-Forge-Roles: ${ROLES}" -H 'Content-Type: application/json' \
+    -d "{\"key\":\"verify-team-${STAMP}\",\"name\":\"验证团队-${STAMP}\",\"topology\":\"supervisor\",\"coordinatorAgentId\":\"${P4_COORD_ID}\",\"members\":[{\"agentId\":\"${P4_MEMBER_ID}\",\"role\":\"资料检索\",\"delegation\":\"sync\",\"maxConcurrency\":1},{\"agentId\":\"${P4_BATCH_AGENT_ID}\",\"role\":\"报告撰写\",\"delegation\":\"sync\",\"maxConcurrency\":1}],\"maxWallClockSeconds\":120,\"maxTokensPerRun\":40000,\"synthesisStrategy\":\"coordinator-summary\"}")"
+  P4_TEAM_ID="$(json_id "${P4_TEAM_JSON}")"
+  if [ "${P4_TEAM_CODE}" = "201" ] && [ -n "${P4_TEAM_ID}" ] \
+      && grep -q "\"coordinatorAgentName\":\"验证协调者-${STAMP}\"" "${P4_TEAM_JSON}"; then
+    echo "PASS 创建 supervisor 团队（${P4_TEAM_ID}）"
+    PASS=$((PASS + 1))
+  else
+    echo "FAIL 创建 supervisor 团队（HTTP ${P4_TEAM_CODE}）"
+    sed -n '1,12p' "${P4_TEAM_JSON}"
+    FAIL=$((FAIL + 1))
+  fi
+
+  if [ -n "${P4_TEAM_ID}" ]; then
+    P4_RUN_JSON="${TMP_DIR}/p4-run.json"
+    P4_RUN_CODE="$(curl -s -o "${P4_RUN_JSON}" -w '%{http_code}' -X POST "${RUNTIME}/api/v1/runs" \
+      -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" \
+      -H "X-Forge-Roles: ${ROLES}" -H 'Content-Type: application/json' \
+      -d "{\"teamId\":\"${P4_TEAM_ID}\",\"goal\":\"verify.sh 多智能体闭环验证\"}")"
+    P4_RUN_ID="$(json_id "${P4_RUN_JSON}")"
+    if [ "${P4_RUN_CODE}" = "202" ] && [ -n "${P4_RUN_ID}" ] && grep -q '"status":"queued"' "${P4_RUN_JSON}"; then
+      echo "PASS 创建团队 Run 并入队（${P4_RUN_ID}）"
+      PASS=$((PASS + 1))
+    else
+      echo "FAIL 创建团队 Run（HTTP ${P4_RUN_CODE}）"
+      sed -n '1,10p' "${P4_RUN_JSON}"
+      FAIL=$((FAIL + 1))
+    fi
+
+    if [ -n "${P4_RUN_ID}" ]; then
+      P4_DETAIL="${TMP_DIR}/p4-run-detail.json"
+      P4_STATUS="unknown"
+      for _attempt in $(seq 1 30); do
+        curl -s -o "${P4_DETAIL}" "${RUNTIME}/api/v1/runs/${P4_RUN_ID}" \
+          -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" \
+          -H "X-Forge-Roles: ${ROLES}" || true
+        P4_STATUS="$(grep -o '"status":"[^"]*"' "${P4_DETAIL}" | head -1 | cut -d'"' -f4)"
+        if [ "${P4_STATUS}" = "succeeded" ] || [ "${P4_STATUS}" = "failed" ] \
+            || [ "${P4_STATUS}" = "canceled" ] || [ "${P4_STATUS}" = "expired" ]; then
+          break
+        fi
+        sleep 1
+      done
+      if [ "${P4_STATUS}" = "succeeded" ] && grep -q '"type":"plan"' "${P4_DETAIL}" \
+          && grep -q '"type":"synthesis"' "${P4_DETAIL}" \
+          && grep -q '"checkpoints":\[' "${P4_DETAIL}" && grep -q '"mock":' "${P4_DETAIL}"; then
+        echo "PASS Supervisor 运行成功且可追踪（plan/成员/synthesis/检查点）"
+        PASS=$((PASS + 1))
+      else
+        echo "FAIL Supervisor 运行（status=${P4_STATUS}）"
+        sed -n '1,16p' "${P4_DETAIL}"
+        FAIL=$((FAIL + 1))
+      fi
+
+      check_status "跨租户读取 Run 返回 404" "${RUNTIME}/api/v1/runs/${P4_RUN_ID}" 404 \
+        -H "X-Forge-Tenant: ${OTHER_TENANT}" -H "X-Forge-User: ${DEMO_USER}" -H "X-Forge-Roles: ${ROLES}"
+
+      P4_PIPE_JSON="${TMP_DIR}/p4-pipeline.json"
+      P4_PIPE_CODE="$(curl -s -o "${P4_PIPE_JSON}" -w '%{http_code}' -X POST "${API}/api/v1/teams" \
+        -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" \
+        -H "X-Forge-Roles: ${ROLES}" -H 'Content-Type: application/json' \
+        -d "{\"key\":\"verify-pipe-${STAMP}\",\"name\":\"验证流水线-${STAMP}\",\"topology\":\"pipeline\",\"members\":[{\"agentId\":\"${P4_MEMBER_ID}\",\"role\":\"检索\",\"delegation\":\"sync\"},{\"agentId\":\"${P4_BATCH_AGENT_ID}\",\"role\":\"撰写\",\"delegation\":\"sync\"}],\"maxWallClockSeconds\":120,\"maxTokensPerRun\":40000,\"synthesisStrategy\":\"last-stage\"}")"
+      P4_PIPE_ID="$(json_id "${P4_PIPE_JSON}")"
+      if [ "${P4_PIPE_CODE}" = "201" ] && [ -n "${P4_PIPE_ID}" ]; then
+        P4_PIPE_RUN_JSON="${TMP_DIR}/p4-pipeline-run.json"
+        P4_PIPE_RUN_CODE="$(curl -s -o "${P4_PIPE_RUN_JSON}" -w '%{http_code}' -X POST "${RUNTIME}/api/v1/runs" \
+          -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" \
+          -H "X-Forge-Roles: ${ROLES}" -H 'Content-Type: application/json' \
+          -d "{\"teamId\":\"${P4_PIPE_ID}\",\"goal\":\"verify.sh pipeline 验证\"}")"
+        P4_PIPE_RUN_ID="$(json_id "${P4_PIPE_RUN_JSON}")"
+        P4_PIPE_STATUS="unknown"
+        if [ "${P4_PIPE_RUN_CODE}" = "202" ] && [ -n "${P4_PIPE_RUN_ID}" ]; then
+          for _attempt in $(seq 1 30); do
+            curl -s -o "${P4_DETAIL}" "${RUNTIME}/api/v1/runs/${P4_PIPE_RUN_ID}" \
+              -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" \
+              -H "X-Forge-Roles: ${ROLES}" || true
+            P4_PIPE_STATUS="$(grep -o '"status":"[^"]*"' "${P4_DETAIL}" | head -1 | cut -d'"' -f4)"
+            if [ "${P4_PIPE_STATUS}" = "succeeded" ] || [ "${P4_PIPE_STATUS}" = "failed" ]; then
+              break
+            fi
+            sleep 1
+          done
+        fi
+        if [ "${P4_PIPE_STATUS}" = "succeeded" ]; then
+          echo "PASS Pipeline 运行成功（顺序阶段）"
+          PASS=$((PASS + 1))
+        else
+          echo "FAIL Pipeline 运行（status=${P4_PIPE_STATUS}）"
+          sed -n '1,10p' "${P4_DETAIL}"
+          FAIL=$((FAIL + 1))
+        fi
+      else
+        echo "FAIL 创建 pipeline 团队（HTTP ${P4_PIPE_CODE}）"
+        sed -n '1,10p' "${P4_PIPE_JSON}"
+        FAIL=$((FAIL + 1))
+      fi
+    fi
+  fi
+fi
+
+echo
 echo "== P1 写操作审计 =="
 sleep 2
 check_body_contains "审计包含 document.upload" 'document.upload' \
@@ -629,6 +781,26 @@ check_body_contains "审计包含 app.access.update" 'app.access.update' \
   "${API}/api/v1/audit-logs?action=app.access.update"
 
 echo
+echo "== P4 多智能体审计 =="
+check_body_contains "审计包含 agent.create" 'agent.create' \
+  "${API}/api/v1/audit-logs?action=agent.create"
+check_body_contains "审计包含 agent.batch_create" 'agent.batch_create' \
+  "${API}/api/v1/audit-logs?action=agent.batch_create"
+check_body_contains "审计包含 team.create" 'team.create' \
+  "${API}/api/v1/audit-logs?action=team.create"
+check_body_contains "审计包含 run.create" 'run.create' \
+  "${API}/api/v1/audit-logs?action=run.create"
+if [ "${P4_STATUS:-}" = "succeeded" ]; then
+  check_body_contains "运行完成写入系统审计" 'run.succeeded' \
+    "${API}/api/v1/audit-logs?action=run.succeeded"
+elif [ "${P4_STATUS:-}" = "failed" ]; then
+  check_body_contains "运行失败写入系统审计" 'run.failed' \
+    "${API}/api/v1/audit-logs?action=run.failed"
+else
+  echo "SKIP 未取得运行终态，跳过 run 完成审计断言"
+fi
+
+echo
 echo "== 清理临时数据（尽力而为） =="
 if [ -n "${DOC_ID:-}" ]; then
   curl -s -o /dev/null -X DELETE "${RUNTIME}/api/v1/documents/${DOC_ID}" \
@@ -644,6 +816,14 @@ if [ -n "${SESSION_ID:-}" ]; then
   curl -s -o /dev/null -X DELETE "${RUNTIME}/api/v1/sessions/${SESSION_ID}" \
     -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" || true
 fi
+for P4_AGENT_ID in "${P4_COORD_ID:-}" "${P4_MEMBER_ID:-}" "${P4_BATCH_AGENT_ID:-}"; do
+  if [ -n "${P4_AGENT_ID}" ]; then
+    curl -s -o /dev/null -X PATCH "${API}/api/v1/agents/${P4_AGENT_ID}" \
+      -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" \
+      -H "X-Forge-Roles: ${ROLES}" -H 'Content-Type: application/json' \
+      -d '{"status":"archived"}' || true
+  fi
+done
 
 echo
 echo "== 结果：PASS=${PASS} FAIL=${FAIL} =="

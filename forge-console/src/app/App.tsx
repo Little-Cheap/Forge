@@ -2,6 +2,10 @@ import { Navigate, RouterProvider, createBrowserRouter } from 'react-router-dom'
 import { AppShell } from '@/components/AppShell';
 import { AppDetailPage } from '@/pages/apps/AppDetailPage';
 import { AppsPage } from '@/pages/apps/AppsPage';
+import { AgentsPage } from '@/pages/agents/AgentsPage';
+import { RunDetailPage } from '@/pages/agents/RunDetailPage';
+import { RunsPage } from '@/pages/agents/RunsPage';
+import { TeamsPage } from '@/pages/teams/TeamsPage';
 import { AskPage } from '@/pages/ask/AskPage';
 import { KnowledgePage } from '@/pages/knowledge/KnowledgePage';
 import { QualityPage } from '@/pages/analytics/QualityPage';
@@ -22,6 +26,10 @@ const router = createBrowserRouter([
       { index: true, element: <Navigate to="/ask" replace /> },
       { path: 'apps', element: <AppsPage /> },
       { path: 'apps/:id', element: <AppDetailPage /> },
+      { path: 'agents', element: <AgentsPage /> },
+      { path: 'teams', element: <TeamsPage /> },
+      { path: 'runs', element: <RunsPage /> },
+      { path: 'runs/:id', element: <RunDetailPage /> },
       { path: 'ask', element: <AskPage /> },
       { path: 'service/tickets', element: <TicketsPage /> },
       { path: 'service/tickets/:id', element: <TicketDetailPage /> },

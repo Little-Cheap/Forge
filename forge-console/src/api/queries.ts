@@ -21,6 +21,16 @@ import type {
   AppValidationView,
   AppVersionView,
   AppView,
+  AgentDetailView,
+  AgentTemplateView,
+  AgentView,
+  CreateAgentBatchRequest,
+  CreateAgentRequest,
+  CreateRunRequest,
+  CreateTeamRequest,
+  RunDetailView,
+  RunView,
+  TeamView,
   AskMessageView,
   AskSessionView,
   AuditLogQuery,
@@ -66,6 +76,15 @@ import type {
   UpdateTenantRequest,
 } from './types';
 
+import { isRunActive } from '@/lib/runs';
+
+export interface RunQuery {
+  status?: string;
+  teamId?: string;
+  page?: number;
+  pageSize?: number;
+}
+
 const keys = {
   me: ['me'] as const,
   tenant: (id: string) => ['tenant', id] as const,
@@ -96,6 +115,12 @@ const keys = {
   app: (appId: string) => ['apps', appId] as const,
   appTemplates: ['app-templates'] as const,
   appPreview: (appId: string, version: number) => ['apps', appId, 'preview', version] as const,
+  agentTemplates: ['agent-templates'] as const,
+  agents: ['agents'] as const,
+  agent: (agentId: string) => ['agents', agentId] as const,
+  teams: ['teams'] as const,
+  runPage: (query: RunQuery) => ['runs', 'page', query] as const,
+  runDetail: (runId: string) => ['runs', 'detail', runId] as const,
 };
 
 export function useMe() {
@@ -798,6 +823,141 @@ export function useUpdateAppAccess(appId: string) {
       apiPut<AppAccessPolicyView>(`/api/v1/apps/${appId}/access`, request),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: keys.app(appId) });
+      void queryClient.invalidateQueries({ queryKey: keys.auditLogs });
+    },
+  });
+}
+
+// ---------------------------------------------------------------- P4 多智能体
+
+export function useAgentTemplates() {
+  return useQuery({
+    queryKey: keys.agentTemplates,
+    queryFn: ({ signal }) => apiGet<AgentTemplateView[]>('/api/v1/agent-templates', signal),
+    staleTime: 300_000,
+  });
+}
+
+export function useAgents() {
+  return useQuery({
+    queryKey: keys.agents,
+    queryFn: ({ signal }) => apiGet<AgentView[]>('/api/v1/agents', signal),
+  });
+}
+
+export function useAgent(agentId: string | undefined) {
+  return useQuery({
+    queryKey: keys.agent(agentId ?? ''),
+    queryFn: ({ signal }) => apiGet<AgentDetailView>(`/api/v1/agents/${agentId}`, signal),
+    enabled: Boolean(agentId),
+  });
+}
+
+export function useCreateAgent() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (request: CreateAgentRequest) =>
+      apiPost<AgentDetailView>('/api/v1/agents', request),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: keys.agents });
+      void queryClient.invalidateQueries({ queryKey: keys.auditLogs });
+    },
+  });
+}
+
+export function useBatchCreateAgents() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (request: CreateAgentBatchRequest) =>
+      apiPost<AgentView[]>('/api/v1/agents/batch', request),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: keys.agents });
+      void queryClient.invalidateQueries({ queryKey: keys.auditLogs });
+    },
+  });
+}
+
+export function useTeams() {
+  return useQuery({
+    queryKey: keys.teams,
+    queryFn: ({ signal }) => apiGet<TeamView[]>('/api/v1/teams', signal),
+  });
+}
+
+export function useCreateTeam() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (request: CreateTeamRequest) => apiPost<TeamView>('/api/v1/teams', request),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: keys.teams });
+      void queryClient.invalidateQueries({ queryKey: keys.auditLogs });
+    },
+  });
+}
+
+export function buildRunPath(query: RunQuery): string {
+  const params = new URLSearchParams();
+  if (query.status) {
+    params.set('status', query.status);
+  }
+  if (query.teamId) {
+    params.set('teamId', query.teamId);
+  }
+  params.set('page', String(query.page ?? 1));
+  params.set('pageSize', String(query.pageSize ?? 20));
+  return `/api/v1/runs?${params.toString()}`;
+}
+
+export function useRuns(query: RunQuery) {
+  return useQuery({
+    queryKey: keys.runPage(query),
+    queryFn: ({ signal }) => apiGet<PageResponse<RunView>>(buildRunPath(query), signal),
+    placeholderData: keepPreviousData,
+    refetchInterval: 4000,
+  });
+}
+
+export function useRun(runId: string | undefined) {
+  return useQuery({
+    queryKey: keys.runDetail(runId ?? ''),
+    queryFn: ({ signal }) => apiGet<RunDetailView>(`/api/v1/runs/${runId}`, signal),
+    enabled: Boolean(runId),
+    refetchInterval: (query) => {
+      const data = query.state.data as RunDetailView | undefined;
+      return data && isRunActive(data.run.status) ? 2500 : false;
+    },
+  });
+}
+
+export function useCreateRun() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (request: CreateRunRequest) => apiPost<RunView>('/api/v1/runs', request),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['runs'] });
+      void queryClient.invalidateQueries({ queryKey: keys.auditLogs });
+    },
+  });
+}
+
+export function useCancelRun() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (runId: string) => apiPost<RunView>(`/api/v1/runs/${runId}:cancel`),
+    onSuccess: (run) => {
+      void queryClient.invalidateQueries({ queryKey: keys.runDetail(run.id) });
+      void queryClient.invalidateQueries({ queryKey: ['runs', 'page'] });
+    },
+  });
+}
+
+export function useResumeRun() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (runId: string) => apiPost<RunView>(`/api/v1/runs/${runId}:resume`),
+    onSuccess: (run) => {
+      void queryClient.invalidateQueries({ queryKey: keys.runDetail(run.id) });
+      void queryClient.invalidateQueries({ queryKey: ['runs', 'page'] });
       void queryClient.invalidateQueries({ queryKey: keys.auditLogs });
     },
   });

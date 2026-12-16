@@ -12,8 +12,78 @@ P2 报表与看板已落地：质量看板接真实 SQL 聚合与 ECharts，报�
 分页、CSV 导出与日/周定时推送（复用飞书出站、含重试与执行状态）。
 P3 应用生成与一键部署已落地：应用/版本/部署/路由/访问策略六张表与 RLS、模板化创建向导、
 草稿与发布、部署驱动 SPI（本地真实进程 + K8s 清单）、健康检查、失败回退、回滚与访问控制。
-仍**不包含**：工单 AI 摘要/建议回复、审批中心、完整 Agent 工具调用循环、K8s 集群下发与触发器接收端，
-相关位置用明确空状态或 `rendered` 状态占位，不伪造数据或发布成功。
+P4 多智能体团队协作已落地：Agent 定义与版本注册、模板批量生成、Supervisor / Pipeline 两种
+最小协作拓扑、Run / Turn / Step 状态机、检查点与断点续跑、租户并发与每日配额、Mock 显式标注，
+以及 Agent 工作室 / 团队编排 / 运行追踪三个控制台页面。
+仍**不包含**：任意工具调用的完整 ReAct 循环与审批中心、团队可视化拖拽画布、跨实例分布式运行队列、
+K8s 集群下发与触发器接收端；相关能力以明确空状态、`rendered` 状态或限制说明占位，不伪造数据。
+
+## P4 多智能体团队协作（本次实现）
+
+| 能力 | 实现 |
+| --- | --- |
+| Agent 注册 | `cp.agent` + `cp.agent_version`：`POST /api/v1/agents` 创建即生成不可变 v1 并发布；`GET /agents/{id}` 返回版本历史；`PATCH` 只改名称/描述/可见范围/归档状态，配置变更必须新版本 |
+| 定义内容 | `forge/v1` JSON spec：模型别名、温度、最大输出；系统提示；工具引用与策略（`builtin:` / `mcp:`）；知识库 key；可见范围与角色；`maxTurns/maxSteps/timeoutSeconds/maxTokensPerRun`；护栏声明 |
+| 模板 | 内置 `general_assistant`、`task_coordinator`、`research_analyst`、`report_writer`、`quality_reviewer`；手动创建可选模板再覆盖字段 |
+| 批量生成 | `POST /api/v1/agents/batch` 只按固定模板复制 1-10 个，key 为 `前缀-序号`；不做无约束自主生成 |
+| 团队拓扑 | `cp.team` + `cp.team_member`：Supervisor（协调者拆解 → 成员执行 → 汇总）与 Pipeline（成员顺序即阶段顺序）；成员必须同租户、`active` 且有已发布版本 |
+| 校验 | 团队 1-6 名成员、成员不重复、Supervisor 必须指定协调者、pipeline 保留阶段顺序；上限 `maxDepth=2`、`maxWallClockSeconds`、`maxTokensPerRun`；k 成员只读已发布定义 |
+| 运行时定义 | forge-runtime 通过内部接口 `GET /internal/v1/agents/{id}/definition`、`/internal/v1/teams/{id}/definition` 读取已发布快照；不直连 `cp` schema，运行开始时把定义冻结进 `rt.run.definition` |
+| Run 状态机 | `rt.run` 扩展 `agent_id/mode/input/output/definition/mock/total_tokens/cancel_requested/max_attempts`；`queued → running → succeeded/failed/canceled/expired`，失败/取消后可重新入队 |
+| Turn / Step | 新增 `rt.run_turn`、`rt.run_step`：Turn 表示一次 Agent 执行，Step 类型含 `plan/delegation/knowledge/model/synthesis`；记录 agent、状态、尝试次数、输入输出、tokens 与耗时 |
+| 检查点 | `rt.run_checkpoint` 每个步骤后保存已完成 step 与成员产出；`POST /runs/{id}:resume` 从最新检查点续跑，已完成的 step 不重复调用模型 |
+| 超时与重试 | 步骤级重试（默认 2 次）与租户总墙钟超时；失败写 `run.failed`/`step.failed` 事件和错误码；成员失败只终止该成员，协调者继续汇总并显式列出失败项 |
+| 并发与配额 | 有界线程池 + 租户并发闸门（默认 2）；每日运行数上限（默认 100）；超出返回 429 `RUN_CONCURRENCY_QUOTA_EXCEEDED` / `RUN_DAILY_QUOTA_EXCEEDED` / `RUN_QUEUE_FULL` |
+| Mock 标注 | 模型网关无密钥时返回 `X-Forge-Mock: true`；运行时把 `rt.run.mock` 置真并在 Step/RunView 返回，控制台显示「Mock 模型（未配置真实模型密钥）」，不冒充真实推理 |
+| 多租户与审计 | 新表全部 `ENABLE/FORCE ROW LEVEL SECURITY`，策略按 `forge.tenant_id`；`agent.create/batch_create/update`、`team.create`、`run.create/cancel/resume` 及 `run.succeeded/failed` 系统审计 |
+| 控制台 | `/agents` Agent 列表/创建/批量生成/详情；`/teams` 表单式团队编排（拓扑、协调者、成员角色、限额）；`/runs` 运行列表与发起；`/runs/:id` Turn/Step 轨迹、事件、检查点、取消与续跑 |
+
+P4 关键接口：
+
+```text
+GET    /api/v1/agent-templates
+GET    /api/v1/agents
+POST   /api/v1/agents
+POST   /api/v1/agents/batch
+GET    /api/v1/agents/{agentId}
+PATCH  /api/v1/agents/{agentId}
+GET    /api/v1/teams
+POST   /api/v1/teams
+GET    /api/v1/teams/{teamId}
+POST   /api/v1/runs
+GET    /api/v1/runs?status=&teamId=&page=&pageSize=
+GET    /api/v1/runs/{id}
+GET    /api/v1/runs/{id}/events
+POST   /api/v1/runs/{id}:cancel
+POST   /api/v1/runs/{id}:resume
+GET    /internal/v1/agents/{agentId}/definition
+GET    /internal/v1/teams/{teamId}/definition
+```
+
+迁移：`forge-api` 新增 `cp/V4__p4_agent_team.sql`（模板来源、pipeline 成员顺序与 RLS 复核），
+`forge-runtime` 新增 `rt/V7__p4_agent_team_run.sql`（Run 扩展、Turn/Step、索引与 RLS）。
+运行参数：`forge.run.api-base-url`、`model-timeout-ms`、`core-pool-size/max-pool-size/queue-capacity`、
+`max-concurrent-per-tenant`、`max-runs-per-day`、`max-attempts`、`step-attempts`。
+
+与详设的已知偏差：
+
+- Agent 系统提示直接存于 `cp.agent_version.spec.prompt.system`，未落地对象存储的提示词文件；
+- 工具只做声明与策略校验，P4 实际执行的是知识库检索（`kbRefs` → `kb.knowledge_base`）；MCP 工具调用循环与审批未实现；
+- Supervisor 成员按顺序执行，`maxConcurrency` 只做校验与记录，未做并行调度；Pipeline 同理；
+- 团队仅支持创建/查询，暂不支持编辑成员或画布拖拽；Run 队列与租户并发计数为单实例内存实现，多副本需换 Redis 令牌桶；
+- 续跑以 Run 创建时冻结的定义为准，不会自动采用 Agent 新版本。
+
+本地验证：
+
+```bash
+make up                 # 依赖 + 编译 + 迁移 + 四个服务
+make verify             # 含 P4 Agent/模板批量/团队/Run/Turn/Step/检查点/跨租户断言
+make console            # http://localhost:5173，进入 Agent 工作室 / 团队编排 / 运行记录
+```
+
+下一步（渠道扩展）：把团队运行接入飞书/企微渠道会话与卡片回执，支持渠道触发的
+Supervisor 任务、运行进度推送与人工审批节点；同时补齐工具调用/审批、团队编辑与分布式队列。
+
 
 ## 0. P3 应用生成与一键部署（本次实现）
 

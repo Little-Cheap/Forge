@@ -790,3 +790,225 @@ export interface DeployAppRequest {
   environment: 'dev' | 'staging' | 'prod';
   version?: number | null;
 }
+
+// ---------------------------------------------------------------- P4 多智能体
+
+export interface AgentToolRef {
+  ref: string;
+  policy?: 'allow' | 'approval' | 'deny';
+}
+
+export interface AgentTemplateView {
+  key: string;
+  name: string;
+  description: string;
+  defaultKeyPrefix: string;
+  modelAlias: string;
+  systemPrompt: string;
+  tools: string[];
+  kbRefs: string[];
+  suggestedRole: string;
+}
+
+export interface AgentView {
+  id: string;
+  key: string;
+  name: string;
+  description: string | null;
+  status: string;
+  visibility: string;
+  templateKey: string | null;
+  modelAlias: string;
+  currentVersion: number | null;
+  currentVersionStatus: string | null;
+  ownerId: string | null;
+  tools: string[];
+  knowledgeBases: string[];
+  maxTurns: number | null;
+  timeoutSeconds: number | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+}
+
+export interface AgentVersionView {
+  id: string;
+  agentId: string;
+  version: number;
+  status: string;
+  spec: Record<string, unknown>;
+  changelog: string | null;
+  createdBy: string | null;
+  createdAt: string | null;
+  publishedAt: string | null;
+}
+
+export interface AgentDetailView {
+  agent: AgentView;
+  versions: AgentVersionView[];
+}
+
+export interface CreateAgentRequest {
+  key: string;
+  name: string;
+  description?: string;
+  templateKey?: string;
+  modelAlias?: string;
+  temperature?: number;
+  maxOutputTokens?: number;
+  systemPrompt?: string;
+  tools?: AgentToolRef[];
+  kbRefs?: string[];
+  visibility?: 'private' | 'team' | 'tenant';
+  roles?: string[];
+  maxTurns?: number;
+  maxSteps?: number;
+  timeoutSeconds?: number;
+  maxTokensPerRun?: number;
+  changelog?: string;
+}
+
+export interface CreateAgentBatchRequest {
+  templateKey: string;
+  count: number;
+  keyPrefix: string;
+  namePrefix: string;
+  description?: string;
+  modelAlias?: string;
+}
+
+export interface TeamMemberView {
+  agentId: string;
+  agentKey: string;
+  agentName: string;
+  role: string;
+  delegation: string;
+  maxConcurrency: number;
+  agentStatus: string;
+  publishedVersion: number | null;
+}
+
+export interface TeamView {
+  id: string;
+  key: string;
+  name: string;
+  description: string | null;
+  topology: 'supervisor' | 'pipeline';
+  status: string;
+  version: number;
+  coordinatorAgentId: string | null;
+  coordinatorAgentName: string | null;
+  members: TeamMemberView[];
+  maxWallClockSeconds: number | null;
+  maxTokensPerRun: number | null;
+  synthesisStrategy: string | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+}
+
+export interface TeamMemberRequest {
+  agentId: string;
+  role: string;
+  delegation?: 'sync' | 'background';
+  maxConcurrency?: number;
+}
+
+export interface CreateTeamRequest {
+  key: string;
+  name: string;
+  description?: string;
+  topology: 'supervisor' | 'pipeline';
+  coordinatorAgentId?: string;
+  members: TeamMemberRequest[];
+  maxWallClockSeconds?: number;
+  maxTokensPerRun?: number;
+  synthesisStrategy?: string;
+}
+
+export interface RunView {
+  id: string;
+  sessionId: string;
+  teamId: string | null;
+  teamName: string | null;
+  agentId: string | null;
+  agentName: string | null;
+  agentVersionId: string;
+  mode: string;
+  topology: string;
+  status: string;
+  goal: string;
+  output: string | null;
+  mock: boolean;
+  errorCode: string | null;
+  errorMessage: string | null;
+  attempt: number;
+  tokenIn: number;
+  tokenOut: number;
+  totalTokens: number;
+  turnCount: number;
+  stepCount: number;
+  createdAt: string | null;
+  startedAt: string | null;
+  endedAt: string | null;
+}
+
+export interface RunTurnView {
+  id: string;
+  seq: number;
+  status: string;
+  agentId: string | null;
+  agentName: string | null;
+  input: string | null;
+  output: string | null;
+  error: string | null;
+  startedAt: string | null;
+  endedAt: string | null;
+}
+
+export interface RunStepView {
+  id: string;
+  turnSeq: number;
+  seq: number;
+  stepKey: string;
+  type: string;
+  agentId: string | null;
+  agentName: string | null;
+  status: string;
+  attempt: number;
+  input: string | null;
+  output: string | null;
+  error: string | null;
+  tokenIn: number;
+  tokenOut: number;
+  latencyMs: number | null;
+  startedAt: string | null;
+  endedAt: string | null;
+}
+
+export interface RunEventView {
+  id: string;
+  seq: number;
+  type: string;
+  payload: Record<string, unknown>;
+  createdAt: string | null;
+}
+
+export interface RunCheckpointView {
+  seq: number;
+  stateVersion: number;
+  createdAt: string | null;
+}
+
+export interface RunDetailView {
+  run: RunView;
+  turns: RunTurnView[];
+  steps: RunStepView[];
+  events: RunEventView[];
+  checkpoints: RunCheckpointView[];
+}
+
+export interface CreateRunRequest {
+  teamId?: string;
+  agentId?: string;
+  goal: string;
+  inputs?: Record<string, unknown>;
+}
