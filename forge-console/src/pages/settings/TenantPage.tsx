@@ -6,7 +6,7 @@ import { useMe, useTenant, useUpdateTenant } from '@/api/queries';
 import { PageHeader } from '@/components/PageHeader';
 import { ErrorState, LoadingBlock } from '@/components/StateBlocks';
 import { formatDateTime, shortId } from '@/lib/format';
-import { roleLabel, tenantStatusLabel } from '@/lib/labels';
+import { authMethodLabel, roleLabel, tenantStatusLabel } from '@/lib/labels';
 
 interface EditFormValues {
   name: string;
@@ -125,7 +125,7 @@ export function TenantPage() {
                 {
                   key: 'authMethod',
                   label: '登录方式',
-                  children: meQuery.data.authMethod === 'oidc' ? '企业 SSO' : '本地账号',
+                  children: authMethodLabel(meQuery.data.authMethod),
                 },
                 { key: 'env', label: '环境', children: <Tag>{meQuery.data.env}</Tag> },
                 {
@@ -190,11 +190,12 @@ export function TenantPage() {
       <Card className="surface-card mt16" title="鉴权说明">
         <ul className="plain-list">
           <li>
-            登录成功后由 <code>forge-api</code> 下发 HttpOnly + SameSite=Lax 会话 Cookie；前端不再持有或发送
-            <code> X-Forge-* </code>身份头。
+            登录成功后由 <code>forge-api</code> 下发 HttpOnly + SameSite=Lax 会话 Cookie；浏览器自动携带会话，
+            写请求通过可读的 CSRF Cookie 与请求头双提交校验。
           </li>
           <li>
-            当前租户由登录会话决定，切换租户需要重新登录；跨租户资源统一返回 404，越权操作返回 403。
+            当前租户由登录会话决定，切换租户需要重新登录；跨租户访问由后端租户隔离与角色校验拦截，
+            越权操作返回 403。
           </li>
           <li>
             当前页面真实调用 <code>GET /api/v1/me</code>、<code>GET /api/v1/tenants/{'{id}'}</code> 与

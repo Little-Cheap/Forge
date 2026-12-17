@@ -1,5 +1,13 @@
 import { Navigate, RouterProvider, createBrowserRouter } from 'react-router-dom';
 import { AppShell } from '@/components/AppShell';
+import { RequireAuth } from '@/components/RequireAuth';
+import { RequireRole } from '@/components/RequireRole';
+import { LoginPage } from '@/pages/auth/LoginPage';
+import {
+  AUDIT_READER_ROLES,
+  CHANNEL_ADMIN_ROLES,
+  TENANT_ADMIN_ROLES,
+} from '@/lib/access';
 import { AppDetailPage } from '@/pages/apps/AppDetailPage';
 import { AppsPage } from '@/pages/apps/AppsPage';
 import { AgentsPage } from '@/pages/agents/AgentsPage';
@@ -23,8 +31,16 @@ import { NotFoundPage } from '@/pages/NotFoundPage';
 
 const router = createBrowserRouter([
   {
+    path: '/login',
+    element: <LoginPage />,
+  },
+  {
     path: '/',
-    element: <AppShell />,
+    element: (
+      <RequireAuth>
+        <AppShell />
+      </RequireAuth>
+    ),
     children: [
       { index: true, element: <Navigate to="/ask" replace /> },
       { path: 'apps', element: <AppsPage /> },
@@ -42,10 +58,38 @@ const router = createBrowserRouter([
       { path: 'knowledge', element: <KnowledgePage /> },
       { path: 'analytics/quality', element: <QualityPage /> },
       { path: 'analytics/reports', element: <ReportCenterPage /> },
-      { path: 'settings/tenant', element: <TenantPage /> },
-      { path: 'settings/channels', element: <ChannelPage /> },
-      { path: 'settings/audit', element: <AuditPage /> },
-      { path: 'settings/feature-flags', element: <FeatureFlagsPage /> },
+      {
+        path: 'settings/tenant',
+        element: (
+          <RequireRole roles={TENANT_ADMIN_ROLES}>
+            <TenantPage />
+          </RequireRole>
+        ),
+      },
+      {
+        path: 'settings/channels',
+        element: (
+          <RequireRole roles={CHANNEL_ADMIN_ROLES}>
+            <ChannelPage />
+          </RequireRole>
+        ),
+      },
+      {
+        path: 'settings/audit',
+        element: (
+          <RequireRole roles={AUDIT_READER_ROLES}>
+            <AuditPage />
+          </RequireRole>
+        ),
+      },
+      {
+        path: 'settings/feature-flags',
+        element: (
+          <RequireRole roles={TENANT_ADMIN_ROLES}>
+            <FeatureFlagsPage />
+          </RequireRole>
+        ),
+      },
       { path: '*', element: <NotFoundPage /> },
     ],
   },

@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { Button, Result, Spin } from 'antd';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { ApiError, describeApiError } from '@/api/client';
+import { useQueryClient } from '@tanstack/react-query';
 import { useMe } from '@/api/queries';
 
 /**
@@ -11,11 +12,14 @@ import { useMe } from '@/api/queries';
  */
 export function RequireAuth({ children }: { children: ReactNode }) {
   const meQuery = useMe();
+  const queryClient = useQueryClient();
   const navigate = useNavigate();
   const location = useLocation();
 
   useEffect(() => {
     const handler = () => {
+      // 清除过期身份缓存，避免登录页把旧 /me 当成已登录并回跳。
+      queryClient.removeQueries({ queryKey: ['me'] });
       navigate('/login', {
         replace: true,
         state: { from: `${location.pathname}${location.search}` },
@@ -23,7 +27,7 @@ export function RequireAuth({ children }: { children: ReactNode }) {
     };
     window.addEventListener('forge:unauthorized', handler);
     return () => window.removeEventListener('forge:unauthorized', handler);
-  }, [location.pathname, location.search, navigate]);
+  }, [location.pathname, location.search, navigate, queryClient]);
 
   if (meQuery.isLoading) {
     return (

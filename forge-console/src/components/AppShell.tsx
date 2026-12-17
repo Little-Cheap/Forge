@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import {
   ApiOutlined,
   ApartmentOutlined,
@@ -13,25 +12,29 @@ import {
   ExperimentOutlined,
   FileSearchOutlined,
   FileTextOutlined,
+  LogoutOutlined,
   MessageOutlined,
   PlayCircleOutlined,
   RobotOutlined,
   SafetyCertificateOutlined,
   SearchOutlined,
-  UserSwitchOutlined,
 } from '@ant-design/icons';
-import { Alert, Avatar, Breadcrumb, Button, Input, Layout, Menu, Tag, Tooltip } from 'antd';
+import { Alert, App, Avatar, Breadcrumb, Button, Input, Layout, Menu, Tag, Tooltip } from 'antd';
 import type { MenuProps } from 'antd';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { describeApiError } from '@/api/client';
-import { useMe } from '@/api/queries';
-import { DevIdentityModal } from '@/components/DevIdentityModal';
-import { roleLabel } from '@/lib/labels';
-import { shortId } from '@/lib/format';
+import { useLogout, useMe } from '@/api/queries';
+import {
+  AUDIT_READER_ROLES,
+  CHANNEL_ADMIN_ROLES,
+  TENANT_ADMIN_ROLES,
+  hasAnyRole,
+} from '@/lib/access';
+import { authMethodLabel, roleLabel } from '@/lib/labels';
 
 const { Sider, Header, Content } = Layout;
 
-const NAV_ITEMS: MenuProps['items'] = [
+const BASE_NAV_ITEMS: NonNullable<MenuProps['items']> = [
   {
     type: 'group',
     label: '业务',
@@ -72,33 +75,24 @@ const NAV_ITEMS: MenuProps['items'] = [
       { key: '/analytics/reports', icon: <FileTextOutlined />, label: '报表中心' },
     ],
   },
-  {
-    type: 'group',
-    label: '管理',
-    children: [
-      { key: '/settings/tenant', icon: <BankOutlined />, label: '租户信息' },
-      { key: '/settings/channels', icon: <ApiOutlined />, label: '渠道配置' },
-      { key: '/settings/audit', icon: <AuditOutlined />, label: '审计日志' },
-      { key: '/settings/feature-flags', icon: <ControlOutlined />, label: '功能开关' },
-    ],
-  },
-  {
-    type: 'group',
-    label: '后续期次',
-    children: [
-      {
-        key: 'future-eval',
-        icon: <ExperimentOutlined />,
-        disabled: true,
-        label: (
-          <span className="nav-label">
-            评测与发布 <span className="nav-tag">P6</span>
-          </span>
-        ),
-      },
-    ],
-  },
 ];
+
+const FUTURE_NAV_GROUP: NonNullable<MenuProps['items']>[number] = {
+  type: 'group',
+  label: '后续期次',
+  children: [
+    {
+      key: 'future-eval',
+      icon: <ExperimentOutlined />,
+      disabled: true,
+      label: (
+        <span className="nav-label">
+          评测与发布 <span className="nav-tag">P6</span>
+        </span>
+      ),
+    },
+  ],
+};
 
 const SELECTED_PREFIXES = [
   '/mcp/servers',
@@ -187,12 +181,48 @@ function crumbs(pathname: string): string[] {
 export function AppShell() {
   const location = useLocation();
   const navigate = useNavigate();
+  const { message } = App.useApp();
   const meQuery = useMe();
+  const logout = useLogout();
   const me = meQuery.data;
-  const [identityOpen, setIdentityOpen] = useState(false);
   const trail = crumbs(location.pathname);
   const meError = meQuery.isError ? describeApiError(meQuery.error) : null;
-  const avatarText = me?.roles.includes('tenant_admin') ? '管' : '用';
+  const avatarText = (me?.displayName || me?.email || '用').slice(0, 1).toUpperCase();
+  const canManageTenant = hasAnyRole(me, TENANT_ADMIN_ROLES);
+  const canManageChannels = hasAnyRole(me, CHANNEL_ADMIN_ROLES);
+  const canReadAudit = hasAnyRole(me, AUDIT_READER_ROLES);
+
+  const managementItems: NonNullable<MenuProps['items']> = [];
+  if (canManageTenant) {
+    managementItems.push(
+      { key: '/settings/tenant', icon: <BankOutlined />, label: '租户信息' },
+      { key: '/settings/feature-flags', icon: <ControlOutlined />, label: '功能开关' },
+    );
+  }
+  if (canManageChannels) {
+    managementItems.push({ key: '/settings/channels', icon: <ApiOutlined />, label: '渠道配置' });
+  }
+  if (canReadAudit) {
+    managementItems.push({ key: '/settings/audit', icon: <AuditOutlined />, label: '审计日志' });
+  }
+
+  const navItems: MenuProps['items'] = [
+    ...BASE_NAV_ITEMS,
+    ...(managementItems.length > 0
+      ? [{ type: 'group' as const, label: '管理', children: managementItems }]
+      : []),
+    FUTURE_NAV_GROUP,
+  ];
+
+  const handleLogout = async () => {
+    try {
+      await logout.mutateAsync();
+      navigate('/login', { replace: true });
+    } catch (error) {
+      const detail = describeApiError(error);
+      message.error(`退出失败：${detail.detail}`);
+    }
+  };
 
   return (
     <Layout className="app-shell">
@@ -205,12 +235,12 @@ export function AppShell() {
           </div>
         </div>
 
-        <Tooltip title={meError ? meError.detail : '当前租户由 X-Forge-Tenant 请求头决定'}>
+        <Tooltip title={meError ? meError.detail : '当前登录会话所属租户'}>
           <div className={`tenant-chip${meError ? ' is-error' : ''}`}>
             <BankOutlined />
             <div className="tenant-copy">
               <b>{me?.tenantName ?? (meQuery.isLoading ? '加载租户…' : '身份获取失败')}</b>
-              <span>{me?.tenantCode ?? shortId(me?.tenantId, 13)}</span>
+              <span>{me?.tenantCode ?? '—'}</span>
             </div>
             <Tag className="env-tag" bordered={false}>
               {me?.env ?? 'local'}
@@ -222,7 +252,7 @@ export function AppShell() {
           className="app-nav"
           theme="dark"
           mode="inline"
-          items={NAV_ITEMS}
+          items={navItems}
           selectedKeys={[selectedKey(location.pathname)]}
           onClick={({ key }) => {
             if (key.startsWith('/')) {
@@ -232,8 +262,8 @@ export function AppShell() {
         />
 
         <div className="side-foot">
-          <div>V1 控制台 · develop</div>
-          <div>应用生成、一键部署、问答、工单、报表与多智能体已接真实接口</div>
+          <div>V1 控制台 · 企业智能体平台</div>
+          <div>应用生成、部署、问答、工单、报表与多智能体已接入真实接口</div>
         </div>
       </Sider>
 
@@ -253,19 +283,27 @@ export function AppShell() {
             />
           </Tooltip>
           <div className="top-actions">
-            <Tooltip title={me ? `${me.userId} · ${me.roles.map(roleLabel).join('、')}` : '身份加载中'}>
+            <Tooltip
+              title={me ? `${me.userId} · ${me.roles.map(roleLabel).join('、')}` : '身份加载中'}
+            >
               <Avatar className="avatar">{avatarText}</Avatar>
             </Tooltip>
+            <div className="user-summary">
+              <b>{me?.displayName || me?.email || '当前用户'}</b>
+              <span>{me?.email || me?.userId || '正在加载身份…'}</span>
+            </div>
             {me ? (
-              <Tag color={me.authMode === 'dev' ? 'purple' : 'blue'} bordered={false}>
-                {me.authMode === 'dev' ? 'DEV 身份' : 'JWT'}
+              <Tag color={me.authMethod === 'oidc' ? 'purple' : 'blue'} bordered={false}>
+                {authMethodLabel(me.authMethod)}
               </Tag>
             ) : null}
-            <Tooltip title="仅 forge.auth.mode=dev 时生效">
-              <Button icon={<UserSwitchOutlined />} onClick={() => setIdentityOpen(true)}>
-                开发身份
-              </Button>
-            </Tooltip>
+            <Button
+              icon={<LogoutOutlined />}
+              loading={logout.isPending}
+              onClick={() => void handleLogout()}
+            >
+              退出
+            </Button>
             <Tooltip title="通知中心尚未接入">
               <Button icon={<BellOutlined />} disabled aria-label="通知" />
             </Tooltip>
@@ -290,8 +328,6 @@ export function AppShell() {
           <Outlet />
         </Content>
       </Layout>
-
-      <DevIdentityModal open={identityOpen} onClose={() => setIdentityOpen(false)} />
     </Layout>
   );
 }

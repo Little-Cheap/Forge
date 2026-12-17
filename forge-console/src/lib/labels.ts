@@ -1,12 +1,27 @@
 export const ROLE_LABELS: Record<string, string> = {
+  tenant_owner: '租户所有者',
   tenant_admin: '租户管理员',
+  member: '普通成员',
   agent_developer: 'Agent 开发者',
   platform_admin: '平台管理员',
-  auditor: '审计员',
-  channel_admin: '渠道管理员',
-  service_agent: '客服坐席',
+  tool_admin: '工具管理员',
+  approver: '审批人',
+  operator: '运营操作员',
+  service_agent: '服务坐席',
   service_supervisor: '客服主管',
+  channel_admin: '渠道管理员',
+  auditor: '审计员',
 };
+
+export function authMethodLabel(method?: string | null): string {
+  if (method === 'oidc') {
+    return '企业 SSO';
+  }
+  if (method === 'local') {
+    return '本地账号';
+  }
+  return method || '会话认证';
+}
 
 export const TENANT_STATUS_LABELS: Record<string, string> = {
   active: '启用',
