@@ -392,10 +392,10 @@ cd forge-console && npm install && npm run dev
 代理目标可用 `VITE_FORGE_API_TARGET` / `VITE_FORGE_RUNTIME_TARGET` / `VITE_FORGE_CHANNEL_TARGET` 覆盖；若前端独立部署，
 可设置 `VITE_FORGE_API_BASE` / `VITE_FORGE_CHANNEL_BASE` 直连后端，并在 forge-api 增加 CORS 白名单。
 
-开发态身份按后端现有 dev 模式携带 `X-Forge-Tenant`、`X-Forge-User`、`X-Forge-Roles`
-（另带 `X-Request-Id`）。默认值与本地种子一致，可在页面顶部「开发身份」中切换；也可通过
-`forge-console/.env.local` 的 `VITE_FORGE_TENANT_ID` / `VITE_FORGE_USER_ID` / `VITE_FORGE_ROLES`
-覆盖，示例见 `forge-console/.env.example`。
+控制台通过真实登录建立会话：本地环境使用租户编码 + 邮箱 + 密码（仅 `local` 开放），
+其他环境走 OIDC 授权码 + PKCE。登录成功后由后端下发 `HttpOnly + SameSite=Lax` 会话 Cookie
+（`forge_session`），写请求额外携带可读 CSRF Cookie `forge_csrf` 对应的 `X-CSRF-Token` 请求头；
+接口不再信任 `X-Forge-*` 身份头。未登录访问业务接口返回 `401`，角色不足返回 `403`。
 
 已接真实接口：`GET /api/v1/me`、`GET/PATCH /api/v1/tenants/{id}`、`GET/PUT/DELETE /api/v1/feature-flags`、
 `GET /api/v1/audit-logs`、`GET /channels/health`，P1 全部知识库/文档/会话/问答/反馈接口，
@@ -425,21 +425,31 @@ npm run lint && npm test && npm run build
 
 ## 5. 快速体验
 
-本地默认身份是种子租户 `demo`（`018f0000-0000-7000-8000-000000000001`）与管理员
-`018f0000-0000-7000-8000-000000000101`，dev 模式下可通过请求头覆盖：
-`X-Forge-Tenant`、`X-Forge-User`、`X-Forge-Roles`。
+本地默认租户为种子租户 `demo`（`018f0000-0000-7000-8000-000000000001`），种子账号见
+`forge-api/src/main/resources/db/seed/V903__local_auth_seed.sql`（统一密码 `Forge@12345`，仅本地加载）：
+管理员 `admin@demo.local`、员工 `employee@demo.local`、坐席 `agent@demo.local` 等。
+账号密码登录只在 `local` 环境开放（`forge.auth.local-login-enabled`），其他环境必须走 OIDC。
 
 ```bash
-# 当前身份
-curl -s localhost:8081/api/v1/me
-
-# 写入功能开关（会落审计）
-curl -s -X PUT localhost:8081/api/v1/feature-flags/app.platform.enabled \
+# 本地登录：写入 HttpOnly 会话 Cookie（forge_session）与可读 CSRF Cookie（forge_csrf）
+curl -s -c /tmp/forge.cookies -X POST localhost:8081/api/v1/auth/local/login \
   -H 'Content-Type: application/json' \
+  -d '{"tenantCode":"demo","email":"admin@demo.local","password":"Forge@12345"}'
+CSRF=$(awk '$6 == "forge_csrf" {print $7}' /tmp/forge.cookies)
+
+# 当前身份（未登录返回 401）
+curl -s -b /tmp/forge.cookies localhost:8081/api/v1/me
+
+# 写入功能开关（写请求必须携带 CSRF 头，会落审计）
+curl -s -b /tmp/forge.cookies -X PUT localhost:8081/api/v1/feature-flags/app.platform.enabled \
+  -H "X-CSRF-Token: ${CSRF}" -H 'Content-Type: application/json' \
   -d '{"enabled":false,"config":{"source":"readme"}}'
 
 # 查询审计
-curl -s 'localhost:8081/api/v1/audit-logs?action=feature.flag.update'
+curl -s -b /tmp/forge.cookies 'localhost:8081/api/v1/audit-logs?action=feature.flag.update'
+
+# 登出（同样需要 CSRF 头；登出后旧会话立即失效）
+curl -s -b /tmp/forge.cookies -X POST localhost:8081/api/v1/auth/logout -H "X-CSRF-Token: ${CSRF}"
 
 # 模型网关（非流式 / 流式 / 向量化）
 curl -s localhost:8083/v1/chat/completions \
@@ -454,59 +464,54 @@ curl -s localhost:8083/v1/embeddings \
   -H 'Content-Type: application/json' \
   -d '{"model":"forge-embedding","input":["年假怎么算"]}'
 
-# P1：创建知识库 → 上传文档 → 检索 → 问答（写操作需要管理员角色）
-TENANT_ID='018f0000-0000-7000-8000-000000000001'
-USER_ID='018f0000-0000-7000-8000-000000000101'
+# P1：创建知识库 → 上传文档 → 检索 → 问答（复用上面的登录 Cookie 与 CSRF；写操作需要管理员角色）
 AGENT_ID='018f0000-0000-7000-8000-000000000102'
-H_TENANT="X-Forge-Tenant: ${TENANT_ID}"
-H_USER="X-Forge-User: ${USER_ID}"
-H_ROLES='X-Forge-Roles: tenant_admin,agent_developer'
 KB_ID=$(curl -s -X POST localhost:8082/api/v1/knowledge-bases \
-  -H "$H_TENANT" -H "$H_USER" -H "$H_ROLES" -H 'Content-Type: application/json' \
+  -b /tmp/forge.cookies -H "X-CSRF-Token: ${CSRF}" -H 'Content-Type: application/json' \
   -d '{"name":"人事制度库","visibility":"tenant"}' \
   | grep -o '"id":"[^"]*"' | head -1 | cut -d'"' -f4)
 
 printf '# 年假制度\n\n入职满一年后享有带薪年假，满 1 年 5 天，满 5 年 10 天。\n' > /tmp/leave.md
 curl -s -X POST localhost:8082/api/v1/documents \
-  -H "$H_TENANT" -H "$H_USER" -H "$H_ROLES" \
+  -b /tmp/forge.cookies -H "X-CSRF-Token: ${CSRF}" \
   -F "kbId=${KB_ID}" -F 'file=@/tmp/leave.md;type=text/markdown'
 
 curl -s -X POST "localhost:8082/api/v1/knowledge-bases/${KB_ID}:query" \
-  -H "$H_TENANT" -H "$H_USER" -H 'Content-Type: application/json' \
+  -b /tmp/forge.cookies -H "X-CSRF-Token: ${CSRF}" -H 'Content-Type: application/json' \
   -d '{"query":"入职多久有年假","topK":3}'
 
 # 非流式问答；返回 messageId、answer、citations、confidence
 curl -s -X POST localhost:8082/api/v1/sessions \
-  -H "$H_TENANT" -H "$H_USER" -H 'Content-Type: application/json' -d '{}'
+  -b /tmp/forge.cookies -H "X-CSRF-Token: ${CSRF}" -H 'Content-Type: application/json' -d '{}'
 # 将返回的会话 id 填入 SESSION_ID
 curl -s -X POST "localhost:8082/api/v1/sessions/${SESSION_ID}/messages" \
-  -H "$H_TENANT" -H "$H_USER" -H 'Content-Type: application/json' \
+  -b /tmp/forge.cookies -H "X-CSRF-Token: ${CSRF}" -H 'Content-Type: application/json' \
   -H 'Accept: application/json' -d '{"content":"入职多久有年假？"}'
 
 # SSE 流式问答
 curl -N -X POST "localhost:8082/api/v1/sessions/${SESSION_ID}/messages" \
-  -H "$H_TENANT" -H "$H_USER" -H 'Content-Type: application/json' \
+  -b /tmp/forge.cookies -H "X-CSRF-Token: ${CSRF}" -H 'Content-Type: application/json' \
   -H 'Accept: text/event-stream' -d '{"content":"年假没休完怎么办？"}'
 
 # 转人工：用上面的 SESSION_ID 创建工单（服务端自动带入会话与引用）
 TICKET_ID=$(curl -s -X POST localhost:8082/api/v1/tickets \
-  -H "$H_TENANT" -H "$H_USER" -H "$H_ROLES" -H 'Content-Type: application/json' \
+  -b /tmp/forge.cookies -H "X-CSRF-Token: ${CSRF}" -H 'Content-Type: application/json' \
   -d "{\"sessionId\":\"${SESSION_ID}\",\"type\":\"consult\",\"description\":\"需要人工跟进\"}" \
   | grep -o '"id":"[^"]*"' | head -1 | cut -d'"' -f4)
 
 # 工单工作台 / 详情（坐席或管理员）
-curl -s "localhost:8082/api/v1/tickets?queue=all&pageSize=20" -H "$H_TENANT" -H "$H_USER" -H "$H_ROLES"
-curl -s "localhost:8082/api/v1/tickets/${TICKET_ID}" -H "$H_TENANT" -H "$H_USER" -H "$H_ROLES"
+curl -s -b /tmp/forge.cookies "localhost:8082/api/v1/tickets?queue=all&pageSize=20"
+curl -s -b /tmp/forge.cookies "localhost:8082/api/v1/tickets/${TICKET_ID}"
 
 # 指派给演示坐席（管理员可跨人指派；坐席只能指派给自己）
 curl -s -X POST "localhost:8082/api/v1/tickets/${TICKET_ID}:assign" \
-  -H "$H_TENANT" -H "$H_USER" -H "$H_ROLES" -H 'Content-Type: application/json' \
+  -b /tmp/forge.cookies -H "X-CSRF-Token: ${CSRF}" -H 'Content-Type: application/json' \
   -d "{\"assigneeId\":\"${AGENT_ID}\"}"
 curl -s -X POST "localhost:8082/api/v1/tickets/${TICKET_ID}:transition" \
-  -H "$H_TENANT" -H "$H_USER" -H "$H_ROLES" -H 'Content-Type: application/json' \
+  -b /tmp/forge.cookies -H "X-CSRF-Token: ${CSRF}" -H 'Content-Type: application/json' \
   -d '{"status":"resolved","note":"已答复"}'
 curl -s -X POST "localhost:8082/api/v1/tickets/${TICKET_ID}/comments" \
-  -H "$H_TENANT" -H "$H_USER" -H "$H_ROLES" -H 'Content-Type: application/json' \
+  -b /tmp/forge.cookies -H "X-CSRF-Token: ${CSRF}" -H 'Content-Type: application/json' \
   -d '{"body":"已电话确认","visibility":"internal"}'
 
 # 前端控制台（另开终端，阻塞进程）
@@ -534,13 +539,18 @@ make console
 
 ## 6. 配置
 
-配置项统一以 `forge.*` 开头，启动时校验；`forge.auth.mode=dev` 只允许
-`forge.env=local`，否则启动失败。常用环境变量：
+配置项统一以 `forge.*` 开头，启动时校验：`forge.auth.mode=dev`（仅模型网关内部联调）和
+`forge.auth.local-login-enabled=true` 都只允许 `forge.env=local`，否则启动失败；非本地环境
+必须配置 `FORGE_SESSION_SIGNING_KEY`，会话 Cookie 自动带 `Secure`。常用环境变量：
 
 | 变量 | 默认值 | 作用 |
 | --- | --- | --- |
-| `FORGE_ENV` | `local` | 环境标识，控制 dev 认证是否允许 |
-| `FORGE_AUTH_MODE` | `dev` | `dev`（请求头模拟）/`jwt`（M1） |
+| `FORGE_ENV` | `local` | 环境标识；非 local 禁用本地登录并强制 OIDC + Secure Cookie |
+| `FORGE_AUTH_MODE` | `local` | `local` / `oidc`（非 local 环境必须为 `oidc`） |
+| `FORGE_LOCAL_LOGIN_ENABLED` | local profile `true`，其他 `false` | 本地账号密码登录开关，非 local 开启会启动失败 |
+| `FORGE_SESSION_SIGNING_KEY` | 空（local 使用开发默认值） | 会话 JWT HS256 签名密钥，非 local 必填 |
+| `FORGE_SESSION_ISSUER` / `FORGE_SESSION_AUDIENCE` | `forge` / `forge-platform` | 会话 JWT 校验方 |
+| `FORGE_OIDC_ENABLED` / `_ISSUER` / `_CLIENT_ID` / `_CLIENT_SECRET` / `_REDIRECT_URI` | `false` / 空 | OIDC 授权码 + PKCE 登录配置 |
 | `FORGE_DB_URL` | `jdbc:postgresql://localhost:5432/forge` | 数据库地址 |
 | `FORGE_DB_USER` / `FORGE_DB_PASSWORD` | 按服务区分 | 每个服务使用独立角色 |
 | `FORGE_REDIS_HOST` / `FORGE_REDIS_PORT` | `localhost` / `6379` | Redis |
@@ -613,6 +623,8 @@ kb 文档列/索引，以及工单 `rt.ticket` / `rt.ticket_comment` / `rt.ticke
   JSON)`；可离线校验是否被篡改。
 - 审计内容只含动作、资源、结果、IP、UA、requestId、traceId 与耗时摘要，不含正文、
   令牌或密钥。
+- 认证与越权审计：`auth.login`（成功）、`auth.login.failed`（错误密码/停用/未开通/state 失效）、
+  `auth.logout`、`authz.denied`（角色不足与 CSRF 失败）；邮箱脱敏、不记录密码、令牌或 Cookie。
 - 其他服务通过 `POST /internal/v1/audit/events`（`X-Forge-Internal-Token` + `X-Forge-Tenant`）
   批量写入；审计 schema 归 forge-api 所有。
 - P1 运行时已接入该内部接口（`AuditClient`，异步、失败只告警不回滚业务）。写操作审计动作：
@@ -689,7 +701,7 @@ make build && make migrate && make run && make verify
 
 | 项目 | 现状 | 计划 |
 | --- | --- | --- |
-| IAM / OIDC | M0 未引入 Spring Security，用 `X-Forge-*` 请求头模拟身份，且仅允许 local | M1 接入 OIDC Resource Server + JWT 租户声明 |
+| IAM / OIDC | 已实现会话 Cookie 鉴权、CSRF 双提交、本地登录（仅 local）、OIDC 授权码 + PKCE 与角色 RBAC；用户仍按租户存储，单账号跨租户切换未实现；OIDC 登录流程仅单测覆盖，未接真实 IdP；登出吊销在 forge-api 即时生效，runtime/channel 仍按 JWT 过期时间失效 | 接入真实 IdP 联调；共享会话吊销（Redis）；权限点细化与租户切换 |
 | 租户创建 | 只有 seed 的 demo 租户；创建/删除需平台管理员，未开放 API | M1 提供平台管理员接口与双人审批 |
 | 部署 SPI | 07 文档的 `AppRuntimeProvisioner` 只有接口与空实现；P3 新增 `AppDeploymentDriver`（产物字节 + 驱动返回 health/runtime），删除 `NoopAppRuntimeProvisioner`，旧接口保留但不再注册 Bean | 架构师确认后把 07 文档 SPI 改为 `AppDeploymentDriver` |
 | 应用部署（K8s） | prod 驱动只生成 Deployment/Service/Ingress/ConfigMap/Secret/HPA 清单，不连接集群、不下发；状态为 `rendered`，健康 `applied=false`，不计为发布成功；Ingress 默认关闭 TLS 重定向，TLS Secret 需由 cert-manager/运维创建后启用 | 接入集群凭据与 K8s Client 后执行 apply、readiness 与自动回滚 |
@@ -700,7 +712,7 @@ make build && make migrate && make run && make verify
 | 知识库引用 | `kb` schema 归 forge-runtime 所有，控制面只做格式提示，不跨服务校验存在性 | 增加运行时内部校验接口，或由架构师确认跨域契约 |
 | 应用删除 | 只提供归档 `PATCH status=archived`，不物理删除版本/部署产物 | 增加保留期与清理任务 |
 | 部署并发 | 部署同步执行并占用数据库事务，本地健康检查最长 10 秒；无分布式锁，同一应用并发部署最后写入者生效 | 改为异步任务 + 应用级锁 + 部署队列 |
-| 访问控制 | 策略判定与 `/apps/{tenant}/{app}` 网关已真实生效；dev 模式缺省身份会注入 tenant_admin，匿名策略只能在显式身份头下验证 | 接入 OIDC/JWT 后由网关统一鉴权，并补匿名会话 |
+| 访问控制 | 策略判定与 `/apps/{tenant}/{app}` 网关已真实生效；`/apps/**` 当前统一要求登录会话，匿名访问策略暂未放开 | 按应用匿名策略放行并补匿名会话 |
 | 回滚保留 | 旧部署单元在成功部署后保留进程用于快速回滚，不做自动回收；多次发布可能累积本地进程 | 增加回滚窗口与进程回收策略 |
 | Agent 运行时 | 已实现问答最小闭环（检索→上下文→模型→引用）；工具调用循环、Run 状态机与审批仍未实现 | M3 |
 | 渠道 | 仅 501 骨架与 SPI | M6 |
@@ -746,7 +758,7 @@ make build && make migrate && make run && make verify
 3. 引用一致性（EX-03）：校验答案中的 `[n]` 是否对应真实片段，无依据结论降级为兜底并提示。
 4. 补齐知识 ACL：用户组/部门/文档级 ACL，继续在 SQL 阶段过滤，不把过滤放到前端。
 5. 网关计量：写 `gw.usage_record`、按租户配额与限流，控制台增加模型用量看板。
-6. IAM/OIDC：移除 dev 请求头，租户与角色由 JWT 注入；把 `X-Forge-Roles` 校验替换为权限点。
+6. IAM/OIDC：接入真实企业 IdP 联调；会话吊销下沉到 Redis 让 runtime/channel 即时失效；补充权限点与租户切换。
 7. 飞书渠道：复用本工单接口实现群聊/单聊「提工单」、工单回执卡与状态进展通知；渠道身份映射后
    `source=feishu_dm/feishu_group`，工单上下文记录群名与消息链接。
 8. 工单 P1.5：审批单与内容快照、AI 摘要/建议回复、24h 去重、自动分派与 SLA 暂停/升级。

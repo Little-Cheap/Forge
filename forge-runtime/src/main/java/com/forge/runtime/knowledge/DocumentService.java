@@ -138,7 +138,8 @@ public class DocumentService {
     public PageResponse<DocumentView> list(TenantContext tenant, String kbIdValue, int pageSize,
                                            String pageToken) {
         UUID kbId = KnowledgeBaseService.parseUuid(kbIdValue, ErrorCodes.KNOWLEDGE_BASE_NOT_FOUND, "知识库不存在");
-        boolean includeRestricted = tenant.hasRole("tenant_admin") || tenant.hasRole("agent_developer");
+        boolean includeRestricted = tenant.hasRole("tenant_owner") || tenant.hasRole("tenant_admin")
+                || tenant.hasRole("agent_developer");
         int limit = Math.min(Math.max(pageSize, 1), 100);
         Cursor cursor = decodeCursor(pageToken);
         StringBuilder sql = new StringBuilder("""
@@ -187,7 +188,8 @@ public class DocumentService {
     public DocumentView get(TenantContext tenant, String documentIdValue) {
         UUID documentId = KnowledgeBaseService.parseUuid(documentIdValue,
                 ErrorCodes.DOCUMENT_NOT_FOUND, "文档不存在");
-        boolean includeRestricted = tenant.hasRole("tenant_admin") || tenant.hasRole("agent_developer");
+        boolean includeRestricted = tenant.hasRole("tenant_owner") || tenant.hasRole("tenant_admin")
+                || tenant.hasRole("agent_developer");
         List<DocumentView> views = tenantJdbc.read(tenant, jdbc -> jdbc.query("""
                         SELECT d.id, d.kb_id, d.title, d.source_type, d.source_uri, d.version, d.status,
                                d.chunk_count, d.token_count, d.error, d.created_at, d.updated_at,
@@ -236,7 +238,8 @@ public class DocumentService {
         UUID kbFilter = request.kbId() == null || request.kbId().isBlank()
                 ? null : KnowledgeBaseService.parseUuid(request.kbId(),
                 ErrorCodes.KNOWLEDGE_BASE_NOT_FOUND, "知识库不存在");
-        boolean includeRestricted = tenant.hasRole("tenant_admin") || tenant.hasRole("agent_developer");
+        boolean includeRestricted = tenant.hasRole("tenant_owner") || tenant.hasRole("tenant_admin")
+                || tenant.hasRole("agent_developer");
 
         float[] queryVector = gatewayClient.embed(tenant, List.of(request.query())).get(0);
         String vector = toVectorLiteral(queryVector);

@@ -23,6 +23,7 @@ import java.time.ZoneOffset;
 import java.util.Base64;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -158,11 +159,18 @@ public class AuthService {
             sessionRepository.consumeLoginState(tenant.id(), state);
 
             String issuer = issuerOf(tenant);
-            String idToken = oidcClient.exchangeCode(issuer, code, loginState.codeVerifier());
-            OidcTokenValidator validator = validators.computeIfAbsent(issuer,
-                    key -> OidcTokenValidator.remote(key, properties.auth().oidc().clientId(),
-                            oidcClient.metadata(key).jwksUri()));
-            OidcTokenValidator.OidcIdentity identity = validator.validate(idToken, loginState.nonce());
+            OidcTokenValidator.OidcIdentity identity;
+            try {
+                String idToken = oidcClient.exchangeCode(issuer, code, loginState.codeVerifier());
+                OidcTokenValidator validator = validators.computeIfAbsent(issuer,
+                        key -> OidcTokenValidator.remote(key, properties.auth().oidc().clientId(),
+                                oidcClient.metadata(key).jwksUri()));
+                identity = validator.validate(idToken, loginState.nonce());
+            } catch (ForgeException ex) {
+                // 授权码兑换或令牌校验失败同样属于登录失败，需要落审计。
+                auditService.loginFailed(base, null, ex.getCode());
+                throw ex;
+            }
 
             AuthUserRow user = userMapper.findByIdpSubject(tenant.id(), identity.subject());
             if (user == null && identity.email() != null && !identity.email().isBlank()) {

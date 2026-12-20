@@ -61,6 +61,11 @@ public class OidcProviderClient {
                 throw new IllegalStateException("发现文档返回 HTTP " + response.statusCode());
             }
             JsonNode body = objectMapper.readTree(response.body());
+            // 发现文档必须由配置的 issuer 自己声明，防止 issuer 混淆攻击。
+            String declaredIssuer = body.path("issuer").asText("");
+            if (!issuer.equals(declaredIssuer)) {
+                throw new IllegalStateException("发现文档 issuer 与配置不一致");
+            }
             String authEndpoint = body.path("authorization_endpoint").asText("");
             String tokenEndpoint = body.path("token_endpoint").asText("");
             String jwksUri = body.path("jwks_uri").asText("");

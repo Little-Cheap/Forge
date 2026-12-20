@@ -13,6 +13,8 @@ import com.forge.common.web.RequestContextHolder;
 import com.forge.common.web.RequestContextServletFilter;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.Set;
@@ -70,9 +72,24 @@ public class WebConfig implements WebMvcConfigurer {
 
     @Bean
     public FilterRegistrationBean<SessionAuthServletFilter> forgeSessionAuthFilter(
-            SessionTokenService tokenService, ObjectMapper objectMapper) {
+            SessionTokenService tokenService, ObjectMapper objectMapper,
+            com.forge.api.auth.AuthSessionRepository sessionRepository,
+            com.forge.api.auth.AuthAuditService authAuditService) {
+        SessionAuthServletFilter filter = new SessionAuthServletFilter(tokenService, objectMapper,
+                principal -> {
+                    if (principal.sessionId() == null) {
+                        return false;
+                    }
+                    try {
+                        return sessionRepository.isActive(principal.tenantId(),
+                                UUID.fromString(principal.sessionId()), principal.userId());
+                    } catch (IllegalArgumentException ex) {
+                        return false;
+                    }
+                },
+                (context, path) -> authAuditService.denied(context, path, "CSRF_FAILED"));
         FilterRegistrationBean<SessionAuthServletFilter> registration =
-                new FilterRegistrationBean<>(new SessionAuthServletFilter(tokenService, objectMapper));
+                new FilterRegistrationBean<>(filter);
         registration.setOrder(-185);
         registration.addUrlPatterns("/*");
         return registration;
@@ -85,7 +102,8 @@ public class WebConfig implements WebMvcConfigurer {
             @Override
             public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
                 String token = request.getHeader(INTERNAL_TOKEN_HEADER);
-                if (token == null || !expectedToken.equals(token)) {
+                if (token == null || !MessageDigest.isEqual(expectedToken.getBytes(StandardCharsets.UTF_8),
+                        token.getBytes(StandardCharsets.UTF_8))) {
                     throw ForgeException.unauthorized("内部接口令牌缺失或不匹配");
                 }
                 if (request.getHeader(INTERNAL_TENANT_HEADER) == null) {
@@ -102,7 +120,15 @@ public class WebConfig implements WebMvcConfigurer {
                             INTERNAL_TENANT_HEADER + " 必须是合法 UUID");
                 }
                 String userHeader = request.getHeader(INTERNAL_USER_HEADER);
-                UUID userId = userHeader == null || userHeader.isBlank() ? null : UUID.fromString(userHeader);
+                UUID userId = null;
+                if (userHeader != null && !userHeader.isBlank()) {
+                    try {
+                        userId = UUID.fromString(userHeader);
+                    } catch (RuntimeException ex) {
+                        throw ForgeException.badRequest(ErrorCodes.INVALID_ARGUMENT,
+                                INTERNAL_USER_HEADER + " 必须是合法 UUID");
+                    }
+                }
                 String rolesHeader = request.getHeader(INTERNAL_ROLES_HEADER);
                 Set<String> roles = rolesHeader == null || rolesHeader.isBlank() ? Set.of()
                         : Arrays.stream(rolesHeader.split(",")).map(String::trim)

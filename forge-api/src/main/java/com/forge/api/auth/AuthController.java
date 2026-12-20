@@ -70,11 +70,14 @@ public class AuthController {
     @GetMapping("/oidc/authorize")
     public void authorize(@RequestParam(name = "tenant", required = false) String tenant,
                           @RequestParam(name = "redirect", required = false) String redirect,
-                          HttpServletResponse response) throws IOException {
+                          HttpServletRequest request, HttpServletResponse response) throws IOException {
         String tenantCode = tenant == null || tenant.isBlank()
                 ? properties.tenancy().defaultTenantCode() : tenant;
         try {
             AuthService.OidcStartResult start = authService.beginOidc(tenantCode, redirect);
+            // 把 state 绑定到当前浏览器，回调必须同时带回该 Cookie，防止登录 CSRF。
+            response.addHeader("Set-Cookie", AuthCookies.setCookie(AuthCookies.OIDC_STATE_COOKIE,
+                    start.state(), 600, true, secureCookies()));
             response.sendRedirect(start.authorizationUrl());
         } catch (ForgeException ex) {
             response.sendRedirect(loginErrorUrl(ex.getMessage()));
@@ -83,13 +86,22 @@ public class AuthController {
 
     @GetMapping("/oidc/callback")
     public void callback(@RequestParam String code, @RequestParam String state,
-                         HttpServletResponse response) throws IOException {
+                         HttpServletRequest request, HttpServletResponse response) throws IOException {
+        String stateCookie = AuthCookies.findOidcState(request).orElse(null);
+        if (!AuthCookies.csrfMatches(stateCookie, state)) {
+            log.warn("OIDC 回调 state 与浏览器 Cookie 不匹配");
+            response.addHeader("Set-Cookie", AuthCookies.clearCookie(AuthCookies.OIDC_STATE_COOKIE, secureCookies()));
+            response.sendRedirect(loginErrorUrl("登录状态校验失败，请重新登录"));
+            return;
+        }
         try {
             AuthService.OidcCallbackResult result = authService.handleOidcCallback(code, state);
             writeCookies(response, result.session());
+            response.addHeader("Set-Cookie", AuthCookies.clearCookie(AuthCookies.OIDC_STATE_COOKIE, secureCookies()));
             response.sendRedirect(consoleBaseUrl() + result.returnTo());
         } catch (ForgeException ex) {
             log.warn("OIDC 登录失败 code={} message={}", ex.getCode(), ex.getMessage());
+            response.addHeader("Set-Cookie", AuthCookies.clearCookie(AuthCookies.OIDC_STATE_COOKIE, secureCookies()));
             response.sendRedirect(loginErrorUrl(ex.getMessage()));
         }
     }

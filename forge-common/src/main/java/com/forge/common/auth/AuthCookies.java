@@ -12,6 +12,8 @@ public final class AuthCookies {
     public static final String SESSION_COOKIE = "forge_session";
     public static final String CSRF_COOKIE = "forge_csrf";
     public static final String CSRF_HEADER = "X-CSRF-Token";
+    /** OIDC 授权请求与回调之间的浏览器绑定 Cookie，防止登录 CSRF。 */
+    public static final String OIDC_STATE_COOKIE = "forge_oidc_state";
 
     private AuthCookies() {
     }
@@ -22,6 +24,10 @@ public final class AuthCookies {
 
     public static Optional<String> findCsrf(HttpServletRequest request) {
         return find(request, CSRF_COOKIE);
+    }
+
+    public static Optional<String> findOidcState(HttpServletRequest request) {
+        return find(request, OIDC_STATE_COOKIE);
     }
 
     private static Optional<String> find(HttpServletRequest request, String name) {

@@ -105,7 +105,7 @@ public record ForgeProperties(
      */
     public record Auth(
             @DefaultValue("dev") @NotNull Mode mode,
-            @DefaultValue("true") boolean localLoginEnabled,
+            @DefaultValue("false") boolean localLoginEnabled,
             @DefaultValue("forge") @NotBlank String sessionIssuer,
             @DefaultValue("forge-platform") @NotBlank String sessionAudience,
             @DefaultValue("") String sessionSigningKey,

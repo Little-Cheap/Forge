@@ -23,6 +23,7 @@
         <spring-boot-dependencies.version>3.5.16</spring-boot-dependencies.version>
         <mybatis-plus.version>3.5.19</mybatis-plus.version>
         <archunit.version>1.4.1</archunit.version>
+        <nimbus-jose-jwt.version>10.11.1</nimbus-jose-jwt.version>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
     </properties>

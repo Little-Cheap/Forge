@@ -61,14 +61,21 @@ public class SessionAuthWebFilter implements WebFilter {
         } catch (ForgeException ex) {
             return unauthorized(exchange, ex.getMessage());
         }
+        TenantContext context = principal.toTenantContext(RequestContextHolder.traceId());
         if (AuthCookies.requiresCsrf(exchange.getRequest().getMethod().name())) {
             HttpCookie csrf = exchange.getRequest().getCookies().getFirst(AuthCookies.CSRF_COOKIE);
             String header = exchange.getRequest().getHeaders().getFirst(AuthCookies.CSRF_HEADER);
             if (csrf == null || !AuthCookies.csrfMatches(csrf.getValue(), header)) {
+                if (deniedAuditor != null) {
+                    try {
+                        deniedAuditor.accept(context, path);
+                    } catch (RuntimeException ex) {
+                        log.warn("CSRF 越权审计失败 path={}：{}", path, ex.getMessage());
+                    }
+                }
                 return problem(exchange, ForgeException.forbidden("CSRF 校验失败，请刷新页面后重试"));
             }
         }
-        TenantContext context = principal.toTenantContext(RequestContextHolder.traceId());
         TenantContextHolder.set(context);
         exchange.getAttributes().put(TenantContext.class.getName(), context);
         MDC.put(RequestContextHolder.MDC_TENANT_ID, context.tenantId().toString());

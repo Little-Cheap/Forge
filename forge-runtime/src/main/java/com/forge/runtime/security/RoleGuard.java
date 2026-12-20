@@ -10,7 +10,8 @@ public final class RoleGuard {
     }
 
     public static void requireKnowledgeAdmin(TenantContext context) {
-        if (!context.hasRole("tenant_admin") && !context.hasRole("agent_developer")) {
+        if (!context.hasRole("tenant_owner") && !context.hasRole("tenant_admin")
+                && !context.hasRole("agent_developer")) {
             throw ForgeException.forbidden("需要租户管理员或 Agent 开发者角色才能修改知识库");
         }
     }

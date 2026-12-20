@@ -42,7 +42,7 @@ export function LoginPage() {
   }
 
   if (meQuery.data) {
-    return <Navigate to="/ask" replace />;
+    return <Navigate to={returnTo} replace />;
   }
 
   if (meQuery.isError) {

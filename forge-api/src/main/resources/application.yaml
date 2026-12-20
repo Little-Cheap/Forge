@@ -36,7 +36,8 @@ forge:
   service: forge-api
   auth:
     mode: ${FORGE_AUTH_MODE:local}
-    local-login-enabled: ${FORGE_LOCAL_LOGIN_ENABLED:true}
+    # 默认关闭；仅 local profile 显式开启，非 local 环境即使误配 true 也会启动失败。
+    local-login-enabled: ${FORGE_LOCAL_LOGIN_ENABLED:false}
     session-issuer: ${FORGE_SESSION_ISSUER:forge}
     session-audience: ${FORGE_SESSION_AUDIENCE:forge-platform}
     session-signing-key: ${FORGE_SESSION_SIGNING_KEY:}

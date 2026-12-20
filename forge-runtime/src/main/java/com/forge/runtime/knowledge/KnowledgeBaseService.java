@@ -146,7 +146,8 @@ public class KnowledgeBaseService {
     }
 
     boolean isAdmin(TenantContext tenant) {
-        return tenant.hasRole("tenant_admin") || tenant.hasRole("agent_developer");
+        return tenant.hasRole("tenant_owner") || tenant.hasRole("tenant_admin")
+                || tenant.hasRole("agent_developer");
     }
 
     static UUID parseUuid(String value, String code, String message) {

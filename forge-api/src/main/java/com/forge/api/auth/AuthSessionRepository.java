@@ -40,14 +40,16 @@ public class AuthSessionRepository {
                 """, tenantId, sessionId);
     }
 
+    /** 会话仍有效：存在、属于该用户、未吊销且未过期；登出后立即失效。 */
     @Transactional(readOnly = true)
-    public boolean isRevoked(UUID tenantId, UUID sessionId) {
+    public boolean isActive(UUID tenantId, UUID sessionId, UUID userId) {
         TenantRlsSupport.apply(jdbcTemplate);
         List<Boolean> rows = jdbcTemplate.queryForList("""
-                SELECT revoked_at IS NOT NULL FROM cp.auth_session
-                 WHERE tenant_id = ? AND id = ?
-                """, Boolean.class, tenantId, sessionId);
-        return !rows.isEmpty() && Boolean.TRUE.equals(rows.get(0));
+                SELECT (revoked_at IS NULL AND expires_at > now()) AS active
+                  FROM cp.auth_session
+                 WHERE tenant_id = ? AND id = ? AND user_id = ?
+                """, Boolean.class, tenantId, sessionId, userId);
+        return rows.size() == 1 && Boolean.TRUE.equals(rows.get(0));
     }
 
     @Transactional(propagation = Propagation.MANDATORY)

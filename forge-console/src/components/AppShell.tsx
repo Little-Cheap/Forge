@@ -220,6 +220,11 @@ export function AppShell() {
       navigate('/login', { replace: true });
     } catch (error) {
       const detail = describeApiError(error);
+      // 会话已经失效时直接回到登录页，避免停留在错误提示上。
+      if (detail.status === 401) {
+        navigate('/login', { replace: true });
+        return;
+      }
       message.error(`退出失败：${detail.detail}`);
     }
   };
