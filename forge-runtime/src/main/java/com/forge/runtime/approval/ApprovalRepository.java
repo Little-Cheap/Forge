@@ -29,19 +29,20 @@ public class ApprovalRepository {
                        String argsDigest, String argsPreview, String riskLevel, int required,
                        List<String> approverRoles, UUID requestedBy, OffsetDateTime expiresAt,
                        String serverKey, String toolName, UUID agentId, UUID teamId,
-                       String constraints) {
+                       String constraints, String targetType) {
         tenantJdbc.write(tenant, jdbc -> {
             jdbc.update("""
                     INSERT INTO rt.approval
                         (id, tenant_id, run_id, tool_call_id, tool_ref, args_digest, args_preview,
                          risk_level, status, required_approvals, approved_count, approver_roles,
                          requested_by, expires_at, server_key, tool_name, agent_id, team_id,
-                         constraints, requested_at, created_at)
+                         constraints, target_type, requested_at, created_at)
                     VALUES (?, ?, ?, ?, ?, ?, ?::jsonb, ?, 'pending', ?, 0, ?, ?, ?, ?, ?, ?::uuid,
-                            ?::uuid, ?::jsonb, now(), now())
+                            ?::uuid, ?::jsonb, ?, now(), now())
                     """, id, tenant.tenantId(), runId, toolCallId, toolRef, argsDigest, argsPreview,
                     riskLevel, required, approverRoles.toArray(new String[0]), requestedBy, expiresAt,
-                    serverKey, toolName, agentId, teamId, constraints);
+                    serverKey, toolName, agentId, teamId, constraints,
+                    targetType == null ? "run" : targetType);
             return null;
         });
     }
@@ -54,7 +55,7 @@ public class ApprovalRepository {
                                risk_level, status, required_approvals, approved_count, approver_roles,
                                requested_by, decided_by, expires_at, decided_at, comment,
                                server_key, tool_name, agent_id, team_id, constraints::text AS constraints,
-                               created_at
+                               target_type, created_at
                           FROM rt.approval WHERE id = ?
                         """, (rs, rowNum) -> toRow(rs), id);
                 return Optional.ofNullable(row);
@@ -70,7 +71,7 @@ public class ApprovalRepository {
                        risk_level, status, required_approvals, approved_count, approver_roles,
                        requested_by, decided_by, expires_at, decided_at, comment,
                        server_key, tool_name, agent_id, team_id, constraints::text AS constraints,
-                       created_at
+                       target_type, created_at
                   FROM rt.approval WHERE 1 = 1
                 """);
         java.util.List<Object> params = new java.util.ArrayList<>();
@@ -116,7 +117,7 @@ public class ApprovalRepository {
                                risk_level, status, required_approvals, approved_count, approver_roles,
                                requested_by, decided_by, expires_at, decided_at, comment,
                                server_key, tool_name, agent_id, team_id, constraints::text AS constraints,
-                               created_at
+                               target_type, created_at
                           FROM rt.approval WHERE id = ? FOR UPDATE
                         """, (rs, rowNum) -> toRow(rs), approvalId);
             } catch (EmptyResultDataAccessException ex) {
@@ -163,6 +164,15 @@ public class ApprovalRepository {
         });
     }
 
+    /** 工作流运行取消时，把该运行下仍待审批的审批单置为 expired，避免审批人继续处理已取消运行。 */
+    public int expirePendingForRun(TenantContext tenant, UUID runId) {
+        return tenantJdbc.write(tenant, jdbc -> jdbc.update("""
+                UPDATE rt.approval
+                   SET status = 'expired', decided_at = now(), comment = COALESCE(comment, '运行已取消')
+                 WHERE run_id = ? AND status = 'pending' AND target_type = 'workflow'
+                """, runId));
+    }
+
     public void markExpired(TenantContext tenant, UUID approvalId) {
         tenantJdbc.write(tenant, jdbc -> {
             jdbc.update("""
@@ -196,6 +206,7 @@ public class ApprovalRepository {
                 rs.getObject("agent_id", UUID.class),
                 rs.getObject("team_id", UUID.class),
                 rs.getString("constraints"),
+                rs.getString("target_type"),
                 rs.getObject("created_at", OffsetDateTime.class));
     }
 
@@ -204,7 +215,8 @@ public class ApprovalRepository {
             String argsPreview, String riskLevel, String status, int requiredApprovals,
             int approvedCount, String[] approverRoles, UUID requestedBy, UUID decidedBy,
             OffsetDateTime expiresAt, OffsetDateTime decidedAt, String comment, String serverKey,
-            String toolName, UUID agentId, UUID teamId, String constraints, OffsetDateTime createdAt) {
+            String toolName, UUID agentId, UUID teamId, String constraints, String targetType,
+            OffsetDateTime createdAt) {
     }
 
     public record DecisionRow(UUID id, UUID approvalId, UUID approverId, String decision,

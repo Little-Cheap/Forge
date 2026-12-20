@@ -1193,6 +1193,7 @@ export interface ApprovalView {
   decisions: ApprovalDecisionView[];
   canApprove: boolean;
   createdAt: string | null;
+  targetType?: 'run' | 'workflow' | string;
 }
 
 export interface ToolInvocationView {
@@ -1216,4 +1217,180 @@ export interface ToolInvocationView {
   requestedBy: string | null;
   createdAt: string | null;
   finishedAt: string | null;
+}
+
+// ---------------------------------------------------------------- P5 跨系统编排
+
+export type WorkflowRunStatus =
+  | 'queued'
+  | 'running'
+  | 'waiting_approval'
+  | 'succeeded'
+  | 'failed'
+  | 'canceled'
+  | 'expired';
+
+export interface WorkflowTriggerView {
+  key: string;
+  type: 'manual' | 'webhook' | 'schedule' | 'channel' | string;
+  config: Record<string, unknown>;
+  secretMasked: string | null;
+  enabled: boolean;
+  nextRunAt: string | null;
+  lastRunAt: string | null;
+}
+
+export interface WorkflowView {
+  id: string;
+  key: string;
+  name: string;
+  description: string | null;
+  status: 'active' | 'archived' | string;
+  latestVersion: number | null;
+  latestVersionStatus: string | null;
+  publishedVersion: number | null;
+  publishedVersionId: string | null;
+  triggers: WorkflowTriggerView[];
+  createdAt: string | null;
+  updatedAt: string | null;
+}
+
+export interface WorkflowVersionView {
+  id: string;
+  workflowId: string;
+  version: number;
+  status: 'draft' | 'published' | 'deprecated' | string;
+  spec: Record<string, unknown>;
+  specDigest: string | null;
+  changelog: string | null;
+  createdBy: string | null;
+  createdAt: string | null;
+  publishedAt: string | null;
+  updatedAt: string | null;
+  triggers: WorkflowTriggerView[];
+}
+
+export interface WorkflowDetailView {
+  workflow: WorkflowView;
+  versions: WorkflowVersionView[];
+}
+
+export interface WorkflowIssue {
+  path: string;
+  message: string;
+}
+
+export interface WorkflowValidationView {
+  valid: boolean;
+  errors: WorkflowIssue[];
+  warnings: WorkflowIssue[];
+}
+
+export interface CreateWorkflowRequest {
+  key: string;
+  name: string;
+  description?: string;
+  spec: Record<string, unknown>;
+  changelog?: string;
+}
+
+export interface CreateWorkflowVersionRequest {
+  spec?: Record<string, unknown>;
+  changelog?: string;
+}
+
+export interface UpdateWorkflowRequest {
+  name?: string;
+  description?: string;
+  status?: 'active' | 'archived';
+}
+
+export interface WorkflowRunCreateRequest {
+  workflowId: string;
+  input?: Record<string, unknown>;
+  idempotencyKey?: string;
+}
+
+export interface WorkflowRunView {
+  id: string;
+  workflowId: string;
+  workflowKey: string;
+  workflowName: string | null;
+  workflowVersionId: string;
+  workflowVersion: number;
+  status: WorkflowRunStatus | string;
+  triggerType: string;
+  triggerKey: string;
+  idempotencyKey: string | null;
+  input: Record<string, unknown>;
+  output: Record<string, unknown>;
+  errorCode: string | null;
+  errorMessage: string | null;
+  currentStepId: string | null;
+  attempt: number;
+  maxAttempts: number;
+  cancelRequested: boolean;
+  requestedBy: string | null;
+  createdAt: string | null;
+  startedAt: string | null;
+  endedAt: string | null;
+  turnCount: number;
+  stepCount: number;
+}
+
+export interface WorkflowTriggerResult {
+  run: WorkflowRunView;
+  created: boolean;
+}
+
+export interface WorkflowTurnView {
+  id: string;
+  seq: number;
+  nodeId: string;
+  nodeType: string;
+  status: string;
+  input: Record<string, unknown>;
+  output: Record<string, unknown>;
+  error: string | null;
+  startedAt: string | null;
+  endedAt: string | null;
+}
+
+export interface WorkflowStepView {
+  id: string;
+  turnSeq: number;
+  seq: number;
+  stepKey: string;
+  nodeId: string;
+  type: string;
+  status: string;
+  attempt: number;
+  input: Record<string, unknown>;
+  output: Record<string, unknown>;
+  error: string | null;
+  latencyMs: number | null;
+  startedAt: string | null;
+  endedAt: string | null;
+}
+
+export interface WorkflowEventView {
+  id: string;
+  seq: number;
+  type: string;
+  payload: Record<string, unknown>;
+  createdAt: string | null;
+}
+
+export interface WorkflowCheckpointView {
+  seq: number;
+  stateVersion: number;
+  createdAt: string | null;
+}
+
+export interface WorkflowRunDetailView {
+  run: WorkflowRunView;
+  turns: WorkflowTurnView[];
+  steps: WorkflowStepView[];
+  events: WorkflowEventView[];
+  checkpoints: WorkflowCheckpointView[];
 }

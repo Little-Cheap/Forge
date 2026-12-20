@@ -71,6 +71,9 @@ forge:
     request-timeout-seconds: ${FORGE_MCP_REQUEST_TIMEOUT_SECONDS:30}
     credential-lease-seconds: ${FORGE_MCP_CREDENTIAL_LEASE_SECONDS:60}
     allow-local-endpoints: ${FORGE_MCP_ALLOW_LOCAL_ENDPOINTS:true}
+  workflow:
+    runtime-base-url: ${FORGE_RUNTIME_URL:http://localhost:8082}
+    runtime-timeout-ms: ${FORGE_WORKFLOW_RUNTIME_TIMEOUT_MS:5000}
   app:
     enabled: ${FORGE_APP_PLATFORM_ENABLED:true}
     public-base-url: ${FORGE_APP_PUBLIC_BASE_URL:http://localhost:8081}

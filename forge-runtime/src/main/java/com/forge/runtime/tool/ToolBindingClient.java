@@ -54,6 +54,34 @@ public class ToolBindingClient {
         }
     }
 
+    /** 工作流步骤按工具引用读取绑定：仍由 forge-api 应用租户策略、风险底线与审批约束。 */
+    public ToolBindingView bindingByRef(TenantContext tenant, String toolRef, String workflowId) {
+        try {
+            ToolBindingView binding = webClient.get()
+                    .uri(uri -> uri.path("/internal/v1/workflow-tool-bindings")
+                            .queryParam("toolRef", toolRef)
+                            .queryParamIfPresent("workflowId",
+                                    java.util.Optional.ofNullable(workflowId))
+                            .build())
+                    .headers(headers -> internalHeaders(headers, tenant))
+                    .accept(MediaType.APPLICATION_JSON)
+                    .retrieve()
+                    .bodyToMono(ToolBindingView.class)
+                    .block(Duration.ofMillis(3000));
+            if (binding == null) {
+                throw new ForgeException("MCP_BINDING_UNAVAILABLE", HttpStatus.BAD_GATEWAY,
+                        "工具绑定返回为空");
+            }
+            return binding;
+        } catch (ForgeException ex) {
+            throw ex;
+        } catch (RuntimeException ex) {
+            log.warn("读取工作流工具绑定失败 toolRef={}：{}", toolRef, ex.getMessage());
+            throw new ForgeException("MCP_BINDING_UNAVAILABLE", HttpStatus.BAD_GATEWAY,
+                    "无法读取工具绑定，请确认 forge-api 已启动");
+        }
+    }
+
     public CredentialLeaseView lease(TenantContext tenant, String credentialRef, String runId,
                                      String toolRef) {
         UUID credentialId;

@@ -15,7 +15,9 @@ public final class AuthPaths {
                 || path.equals("/error")
                 || path.equals("/api/v1/auth/config")
                 || path.equals("/api/v1/auth/local/login")
-                || path.startsWith("/api/v1/auth/oidc/");
+                || path.startsWith("/api/v1/auth/oidc/")
+                // 工作流 Webhook 由 HMAC 签名鉴权，不使用控制台会话。
+                || path.startsWith("/api/v1/webhooks/");
     }
 
     /** 需要会话鉴权的用户接口路径。 */

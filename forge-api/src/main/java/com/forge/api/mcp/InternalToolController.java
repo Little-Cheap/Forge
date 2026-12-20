@@ -43,6 +43,12 @@ public class InternalToolController {
         return bindings.bindings(TenantContextHolder.require(), agentId, teamId);
     }
 
+    @GetMapping("/workflow-tool-bindings")
+    public ToolBindingView workflowToolBinding(@RequestParam String toolRef,
+                                               @RequestParam(required = false) UUID workflowId) {
+        return bindings.bindingForWorkflow(TenantContextHolder.require(), toolRef);
+    }
+
     @PostMapping("/credentials/{id}:lease")
     @Transactional
     @Audited(action = "credential.lease", resourceType = "credential")

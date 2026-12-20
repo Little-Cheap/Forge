@@ -11,6 +11,7 @@ import com.forge.contracts.mcp.McpDtos.ApprovalView;
 import com.forge.runtime.run.RunRepository;
 import com.forge.runtime.audit.AuditActor;
 import com.forge.runtime.audit.AuditClient;
+import com.forge.runtime.workflow.WorkflowRunRepository;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -35,13 +36,16 @@ public class ApprovalService {
 
     private final ApprovalRepository repository;
     private final RunRepository runRepository;
+    private final WorkflowRunRepository workflowRunRepository;
     private final AuditClient auditClient;
     private final ObjectMapper json;
 
     public ApprovalService(ApprovalRepository repository, RunRepository runRepository,
-                           AuditClient auditClient, ObjectMapper json) {
+                           WorkflowRunRepository workflowRunRepository, AuditClient auditClient,
+                           ObjectMapper json) {
         this.repository = repository;
         this.runRepository = runRepository;
+        this.workflowRunRepository = workflowRunRepository;
         this.auditClient = auditClient;
         this.json = json;
     }
@@ -60,7 +64,7 @@ public class ApprovalService {
         UUID requestedBy = tenant.userId() == null ? new UUID(0L, 0L) : tenant.userId();
         repository.insert(tenant, approvalId, runId, toolCallId, toolRef, argsDigest,
                 write(argsPreview), riskLevel, requiredApprovals, approverRoles, requestedBy,
-                expiresAt, serverKey, toolName, agentId, teamId, write(constraints));
+                expiresAt, serverKey, toolName, agentId, teamId, write(constraints), "run");
         boolean waiting = runRepository.transition(tenant, runId, "running", "waiting_approval",
                 "APPROVAL_REQUIRED", "工具调用等待人工审批", "run.waiting",
                 Map.of("reason", "approval", "approvalId", approvalId.toString(), "toolRef", toolRef));
@@ -73,6 +77,85 @@ public class ApprovalService {
                         "riskLevel", riskLevel, "expiresAt", expiresAt.toString(),
                         "requiredApprovals", requiredApprovals));
         return new Created(approvalId, expiresAt);
+    }
+
+    /**
+     * 工作流审批：人工审批节点或工作流内工具调用统一写入 rt.approval，
+     * 由审批队列展示与决策；创建后工作流 Run 从 running 进入 waiting_approval。
+     */
+    public Created createForWorkflow(TenantContext tenant, UUID workflowRunId, String stepKey,
+                                     String toolRef, String serverKey, String toolName,
+                                     String riskLevel, int requiredApprovals, List<String> approverRoles,
+                                     Map<String, Object> argsPreview, String argsDigest,
+                                     Map<String, Object> constraints) {
+        Map<String, Object> safeConstraints = constraints == null ? Map.of() : constraints;
+        int expirySeconds = intValue(safeConstraints.get("expirySeconds"), 1800);
+        expirySeconds = Math.max(60, Math.min(86400, expirySeconds));
+        UUID approvalId = UUID.randomUUID();
+        OffsetDateTime expiresAt = OffsetDateTime.now(ZoneOffset.UTC).plusSeconds(expirySeconds);
+        UUID requestedBy = tenant.userId() == null ? new UUID(0L, 0L) : tenant.userId();
+        repository.insert(tenant, approvalId, workflowRunId, stepKey, toolRef, argsDigest,
+                write(argsPreview), riskLevel, requiredApprovals, approverRoles, requestedBy,
+                expiresAt, serverKey, toolName, null, null, write(safeConstraints), "workflow");
+        boolean waiting = workflowRunRepository.transition(tenant, workflowRunId, "running",
+                "waiting_approval", "APPROVAL_REQUIRED", "工作流等待人工审批", "workflow.waiting_approval",
+                Map.of("approvalId", approvalId.toString(), "toolRef", toolRef,
+                        "stepKey", stepKey == null ? "" : stepKey));
+        if (!waiting) {
+            throw new ForgeException("WORKFLOW_NOT_WAITING", HttpStatus.CONFLICT,
+                    "工作流运行状态已变化，无法创建审批");
+        }
+        workflowRunRepository.appendEvent(tenant, workflowRunId, "workflow.approval.requested",
+                Map.of("approvalId", approvalId.toString(), "toolRef", toolRef,
+                        "riskLevel", riskLevel, "expiresAt", expiresAt.toString(),
+                        "requiredApprovals", requiredApprovals));
+        return new Created(approvalId, expiresAt);
+    }
+
+    /** 工作流等待审批结论；审批通过/拒绝、超时或取消都会结束等待。 */
+    public boolean awaitForWorkflow(TenantContext tenant, UUID approvalId, UUID workflowRunId,
+                                    int timeoutSeconds) {
+        long deadline = System.currentTimeMillis() + timeoutSeconds * 1000L;
+        while (System.currentTimeMillis() < deadline) {
+            ApprovalRepository.ApprovalRow row = repository.find(tenant, approvalId).orElse(null);
+            if (row == null) {
+                return false;
+            }
+            if ("approved".equals(row.status())) {
+                return true;
+            }
+            if (!"pending".equals(row.status())) {
+                return false;
+            }
+            if (row.expiresAt().isBefore(OffsetDateTime.now(ZoneOffset.UTC))) {
+                repository.markExpired(tenant, approvalId);
+                closeWorkflowWaiting(tenant, workflowRunId, approvalId, "expired");
+                return false;
+            }
+            WorkflowRunRepository.RunRow run = workflowRunRepository.findRun(tenant, workflowRunId)
+                    .orElse(null);
+            if (run == null || "canceled".equals(run.status()) || run.cancelRequested()) {
+                closeWorkflowWaiting(tenant, workflowRunId, approvalId, "canceled");
+                return false;
+            }
+            try {
+                Thread.sleep(500L);
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+                closeWorkflowWaiting(tenant, workflowRunId, approvalId, "interrupted");
+                return false;
+            }
+        }
+        repository.markExpired(tenant, approvalId);
+        closeWorkflowWaiting(tenant, workflowRunId, approvalId, "expired");
+        return false;
+    }
+
+    private void closeWorkflowWaiting(TenantContext tenant, UUID workflowRunId, UUID approvalId,
+                                      String reason) {
+        workflowRunRepository.transition(tenant, workflowRunId, "waiting_approval", "running", null,
+                null, "workflow.approval.closed",
+                Map.of("approvalId", approvalId.toString(), "reason", reason));
     }
 
     /** 同步等待审批结论；超时自动置 expired 并按拒绝继续。 */
@@ -144,14 +227,30 @@ public class ApprovalService {
                 // 继续处理 approved / rejected / pending（四眼未凑齐）。
             }
         }
+        boolean workflowTarget = "workflow".equals(row.targetType());
         if ("approved".equals(result.status()) || "rejected".equals(result.status())) {
-            runRepository.transition(tenant, row.runId(), "waiting_approval", "running", null, null,
-                    "run.resumed", Map.of("approvalId", approvalId.toString(),
-                            "decision", result.status()));
-            runRepository.appendRunEvent(tenant, row.runId(), "tool.call.approval_decided",
-                    Map.of("approvalId", approvalId.toString(), "decision", result.status(),
-                            "approverId", tenant.userId().toString(),
-                            "approvedCount", result.approvedCount(),
+            if (workflowTarget) {
+                workflowRunRepository.transition(tenant, row.runId(), "waiting_approval", "running",
+                        null, null, "workflow.resumed",
+                        Map.of("approvalId", approvalId.toString(), "decision", result.status()));
+                workflowRunRepository.appendEvent(tenant, row.runId(), "workflow.approval.decided",
+                        Map.of("approvalId", approvalId.toString(), "decision", result.status(),
+                                "approverId", tenant.userId().toString(),
+                                "approvedCount", result.approvedCount(),
+                                "requiredApprovals", row.requiredApprovals()));
+            } else {
+                runRepository.transition(tenant, row.runId(), "waiting_approval", "running", null, null,
+                        "run.resumed", Map.of("approvalId", approvalId.toString(),
+                                "decision", result.status()));
+                runRepository.appendRunEvent(tenant, row.runId(), "tool.call.approval_decided",
+                        Map.of("approvalId", approvalId.toString(), "decision", result.status(),
+                                "approverId", tenant.userId().toString(),
+                                "approvedCount", result.approvedCount(),
+                                "requiredApprovals", row.requiredApprovals()));
+            }
+        } else if (workflowTarget) {
+            workflowRunRepository.appendEvent(tenant, row.runId(), "workflow.approval.incomplete",
+                    Map.of("approvalId", approvalId.toString(), "approvedCount", result.approvedCount(),
                             "requiredApprovals", row.requiredApprovals()));
         } else {
             runRepository.appendRunEvent(tenant, row.runId(), "tool.call.approval_incomplete",
@@ -204,7 +303,8 @@ public class ApprovalService {
                 row.toolName(), row.riskLevel(), row.status(), row.requiredApprovals(),
                 row.approvedCount(), row.approverRoles() == null ? List.of() : Arrays.asList(row.approverRoles()),
                 value(row.requestedBy()), value(row.decidedBy()), row.expiresAt(), row.decidedAt(),
-                row.comment(), readMap(row.argsPreview()), decisions, canApprove, row.createdAt());
+                row.comment(), readMap(row.argsPreview()), decisions, canApprove, row.createdAt(),
+                row.targetType());
     }
 
     private boolean canApproveRole(TenantContext tenant) {

@@ -203,7 +203,8 @@ public final class McpDtos {
             Map<String, Object> argsPreview,
             List<ApprovalDecisionView> decisions,
             boolean canApprove,
-            OffsetDateTime createdAt) {
+            OffsetDateTime createdAt,
+            String targetType) {
     }
 
     public record ApprovalDecisionRequest(

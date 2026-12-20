@@ -56,6 +56,18 @@ public class McpBindingService {
         return result;
     }
 
+    /**
+     * 工作流步骤按工具引用解析绑定：不依赖 Agent 声明，仍复用租户级策略、风险底线、
+     * 端点白名单与凭据引用，且无法绕过审批约束。
+     */
+    @Transactional(readOnly = true)
+    public ToolBindingView bindingForWorkflow(TenantContext tenant, String toolRef) {
+        if (toolRef == null || !toolRef.startsWith("mcp.")) {
+            return unavailable(toolRef, "工具引用格式应为 mcp.serverKey.toolName");
+        }
+        return binding(tenant, null, null, toolRef);
+    }
+
     private ToolBindingView binding(TenantContext tenant, UUID agentId, UUID teamId, String ref) {
         String remainder = ref.substring("mcp.".length());
         int separator = remainder.indexOf('.');
@@ -73,7 +85,8 @@ public class McpBindingService {
             return unavailable(ref, "MCP 服务不存在");
         }
         boolean serverEnabled = "published".equals(server.status()) || "deprecated".equals(server.status());
-        McpToolPolicyService.Decision decision = policies.resolve(tenant, agentId.toString(),
+        McpToolPolicyService.Decision decision = policies.resolve(tenant,
+                agentId == null ? null : agentId.toString(),
                 teamId == null ? null : teamId.toString(), tool);
         String unavailable = null;
         if (!serverEnabled) {

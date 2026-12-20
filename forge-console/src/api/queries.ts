@@ -86,6 +86,17 @@ import type {
   TransitionTicketRequest,
   UpdateAppAccessPolicyRequest,
   UpdateTenantRequest,
+  CreateWorkflowRequest,
+  CreateWorkflowVersionRequest,
+  UpdateWorkflowRequest,
+  WorkflowDetailView,
+  WorkflowRunCreateRequest,
+  WorkflowRunDetailView,
+  WorkflowRunView,
+  WorkflowTriggerResult,
+  WorkflowValidationView,
+  WorkflowVersionView,
+  WorkflowView,
 } from './types';
 
 import { isRunActive } from '@/lib/runs';
@@ -100,6 +111,13 @@ export interface RunQuery {
 export interface ToolInvocationQuery {
   status?: string;
   toolRef?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+export interface WorkflowRunQuery {
+  workflowId?: string;
+  status?: string;
   page?: number;
   pageSize?: number;
 }
@@ -148,6 +166,10 @@ const keys = {
   teams: ['teams'] as const,
   runPage: (query: RunQuery) => ['runs', 'page', query] as const,
   runDetail: (runId: string) => ['runs', 'detail', runId] as const,
+  workflows: ['workflows'] as const,
+  workflow: (workflowId: string) => ['workflows', 'detail', workflowId] as const,
+  workflowRunPage: (query: WorkflowRunQuery) => ['workflows', 'runs', 'page', query] as const,
+  workflowRunDetail: (runId: string) => ['workflows', 'runs', 'detail', runId] as const,
 };
 
 export function useMe() {
@@ -1173,6 +1195,7 @@ export function useApprovalDecision() {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['mcp', 'approvals'] });
       void queryClient.invalidateQueries({ queryKey: ['runs'] });
+      void queryClient.invalidateQueries({ queryKey: ['workflows', 'runs'] });
       void queryClient.invalidateQueries({ queryKey: keys.auditLogs });
     },
   });
@@ -1198,5 +1221,173 @@ export function useToolInvocations(query: ToolInvocationQuery) {
       buildToolInvocationPath(query), signal),
     placeholderData: keepPreviousData,
     refetchInterval: 5000,
+  });
+}
+
+// ---------------------------------------------------------------- P5 跨系统编排
+
+export function useWorkflows() {
+  return useQuery({
+    queryKey: keys.workflows,
+    queryFn: ({ signal }) => apiGet<WorkflowView[]>('/api/v1/workflows', signal),
+  });
+}
+
+export function useWorkflow(workflowId: string | undefined) {
+  return useQuery({
+    queryKey: keys.workflow(workflowId ?? ''),
+    queryFn: ({ signal }) => apiGet<WorkflowDetailView>(`/api/v1/workflows/${workflowId}`, signal),
+    enabled: Boolean(workflowId),
+  });
+}
+
+export function useCreateWorkflow() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (request: CreateWorkflowRequest) =>
+      apiPost<WorkflowDetailView>('/api/v1/workflows', request),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: keys.workflows });
+      void queryClient.invalidateQueries({ queryKey: keys.auditLogs });
+    },
+  });
+}
+
+export function useUpdateWorkflow() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ workflowId, request }: { workflowId: string; request: UpdateWorkflowRequest }) =>
+      apiPatch<WorkflowDetailView>(`/api/v1/workflows/${workflowId}`, request),
+    onSuccess: (detail) => {
+      queryClient.setQueryData(keys.workflow(detail.workflow.id), detail);
+      void queryClient.invalidateQueries({ queryKey: keys.workflows });
+      void queryClient.invalidateQueries({ queryKey: keys.auditLogs });
+    },
+  });
+}
+
+export function useCreateWorkflowVersion() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ workflowId, request }: {
+      workflowId: string;
+      request?: CreateWorkflowVersionRequest;
+    }) => apiPost<WorkflowVersionView>(
+      `/api/v1/workflows/${workflowId}/versions`, request ?? {}),
+    onSuccess: (_version, variables) => {
+      void queryClient.invalidateQueries({ queryKey: keys.workflow(variables.workflowId) });
+      void queryClient.invalidateQueries({ queryKey: keys.workflows });
+    },
+  });
+}
+
+export function useUpdateWorkflowVersion() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ workflowId, version, request }: {
+      workflowId: string;
+      version: number;
+      request: CreateWorkflowVersionRequest;
+    }) => apiPut<WorkflowVersionView>(
+      `/api/v1/workflows/${workflowId}/versions/${version}`, request),
+    onSuccess: (_version, variables) => {
+      void queryClient.invalidateQueries({ queryKey: keys.workflow(variables.workflowId) });
+      void queryClient.invalidateQueries({ queryKey: keys.workflows });
+    },
+  });
+}
+
+export function useValidateWorkflowVersion() {
+  return useMutation({
+    mutationFn: ({ workflowId, version }: { workflowId: string; version: number }) =>
+      apiPost<WorkflowValidationView>(
+        `/api/v1/workflows/${workflowId}/versions/${version}:validate`),
+  });
+}
+
+export function usePublishWorkflowVersion() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ workflowId, version }: { workflowId: string; version: number }) =>
+      apiPost<WorkflowVersionView>(
+        `/api/v1/workflows/${workflowId}/versions/${version}:publish`),
+    onSuccess: (_version, variables) => {
+      void queryClient.invalidateQueries({ queryKey: keys.workflow(variables.workflowId) });
+      void queryClient.invalidateQueries({ queryKey: keys.workflows });
+      void queryClient.invalidateQueries({ queryKey: keys.auditLogs });
+    },
+  });
+}
+
+export function buildWorkflowRunPath(query: WorkflowRunQuery): string {
+  const params = new URLSearchParams();
+  if (query.workflowId) {
+    params.set('workflowId', query.workflowId);
+  }
+  if (query.status) {
+    params.set('status', query.status);
+  }
+  params.set('page', String(query.page ?? 1));
+  params.set('pageSize', String(query.pageSize ?? 20));
+  return `/api/v1/workflow-runs?${params.toString()}`;
+}
+
+export function useWorkflowRuns(query: WorkflowRunQuery) {
+  return useQuery({
+    queryKey: keys.workflowRunPage(query),
+    queryFn: ({ signal }) => apiGet<PageResponse<WorkflowRunView>>(
+      buildWorkflowRunPath(query), signal),
+    placeholderData: keepPreviousData,
+    refetchInterval: 4000,
+  });
+}
+
+export function useWorkflowRun(runId: string | undefined) {
+  return useQuery({
+    queryKey: keys.workflowRunDetail(runId ?? ''),
+    queryFn: ({ signal }) => apiGet<WorkflowRunDetailView>(
+      `/api/v1/workflow-runs/${runId}`, signal),
+    enabled: Boolean(runId),
+    refetchInterval: (query) => {
+      const data = query.state.data as WorkflowRunDetailView | undefined;
+      return data && isRunActive(data.run.status) ? 2500 : false;
+    },
+  });
+}
+
+export function useTriggerWorkflow() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (request: WorkflowRunCreateRequest) =>
+      apiPost<WorkflowTriggerResult>('/api/v1/workflow-runs', request),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['workflows', 'runs'] });
+      void queryClient.invalidateQueries({ queryKey: keys.auditLogs });
+    },
+  });
+}
+
+export function useCancelWorkflowRun() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (runId: string) =>
+      apiPost<WorkflowRunView>(`/api/v1/workflow-runs/${runId}:cancel`),
+    onSuccess: (run) => {
+      void queryClient.invalidateQueries({ queryKey: keys.workflowRunDetail(run.id) });
+      void queryClient.invalidateQueries({ queryKey: ['workflows', 'runs', 'page'] });
+    },
+  });
+}
+
+export function useResumeWorkflowRun() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (runId: string) =>
+      apiPost<WorkflowRunView>(`/api/v1/workflow-runs/${runId}:resume`),
+    onSuccess: (run) => {
+      void queryClient.invalidateQueries({ queryKey: keys.workflowRunDetail(run.id) });
+      void queryClient.invalidateQueries({ queryKey: ['workflows', 'runs', 'page'] });
+      void queryClient.invalidateQueries({ queryKey: keys.auditLogs });
+    },
   });
 }

@@ -113,6 +113,19 @@ forge:
     max-turns: ${FORGE_RUN_MAX_TURNS:12}
     max-tool-calls-per-run: ${FORGE_RUN_MAX_TOOL_CALLS:20}
     tool-loop-enabled: ${FORGE_RUN_TOOL_LOOP_ENABLED:true}
+  workflow:
+    api-base-url: ${FORGE_API_URL:http://localhost:8081}
+    catalog-timeout-ms: ${FORGE_WORKFLOW_CATALOG_TIMEOUT_MS:3000}
+    max-attempts: ${FORGE_WORKFLOW_MAX_ATTEMPTS:5}
+    retry-backoff-ms: ${FORGE_WORKFLOW_RETRY_BACKOFF_MS:200}
+    agent-poll-ms: ${FORGE_WORKFLOW_AGENT_POLL_MS:500}
+    max-step-visits: ${FORGE_WORKFLOW_MAX_STEP_VISITS:200}
+    scheduler:
+      # 复用现有调度器的租户轮询模式；RLS 下不跨租户扫描。
+      enabled: ${FORGE_WORKFLOW_SCHEDULER_ENABLED:true}
+      tenant-ids: ${FORGE_WORKFLOW_SCHEDULER_TENANTS:${FORGE_REPORT_SCHEDULER_TENANTS:018f0000-0000-7000-8000-000000000001}}
+      tick-ms: ${FORGE_WORKFLOW_SCHEDULER_TICK_MS:30000}
+      initial-delay-ms: ${FORGE_WORKFLOW_SCHEDULER_INITIAL_DELAY_MS:15000}
   report:
     timezone: ${FORGE_REPORT_TIMEZONE:Asia/Shanghai}
     default-days: ${FORGE_REPORT_DEFAULT_DAYS:7}

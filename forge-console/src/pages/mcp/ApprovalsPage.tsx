@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { CheckOutlined, CloseOutlined, ReloadOutlined } from '@ant-design/icons';
 import { App, Button, Card, Input, Modal, Segmented, Space, Table, Tag, Typography } from 'antd';
 import type { TableColumnsType } from 'antd';
+import { useNavigate } from 'react-router-dom';
 import { useApprovalDecision, useApprovals } from '@/api/queries';
 import type { ApprovalView } from '@/api/types';
 import { PageHeader } from '@/components/PageHeader';
@@ -17,6 +18,7 @@ const STATUS_COLOR: Record<string, string> = {
 
 export function ApprovalsPage() {
   const { message } = App.useApp();
+  const navigate = useNavigate();
   const [status, setStatus] = useState('pending');
   const approvalsQuery = useApprovals(status);
   const decision = useApprovalDecision();
@@ -44,12 +46,32 @@ export function ApprovalsPage() {
     {
       title: '工具',
       dataIndex: 'toolRef',
-      render: (_value, record) => (
-        <Space direction="vertical" size={0}>
-          <b>{record.toolRef}</b>
-          <Typography.Text type="secondary">Run {record.runId}</Typography.Text>
-        </Space>
-      ),
+      render: (_value, record) => {
+        const isWorkflow = record.targetType === 'workflow'
+          || record.toolRef.startsWith('workflow.');
+        return (
+          <Space direction="vertical" size={0}>
+            <Space size={6}>
+              <b>{record.toolRef}</b>
+              <Tag color={isWorkflow ? 'purple' : 'blue'}>
+                {isWorkflow ? '工作流审批' : '工具调用'}
+              </Tag>
+            </Space>
+            {isWorkflow ? (
+              <Button
+                size="small"
+                type="link"
+                style={{ padding: 0, height: 'auto' }}
+                onClick={() => navigate(`/workflows/runs/${record.runId}`)}
+              >
+                查看流程运行 {record.runId}
+              </Button>
+            ) : (
+              <Typography.Text type="secondary">Run {record.runId}</Typography.Text>
+            )}
+          </Space>
+        );
+      },
     },
     {
       title: '风险',
@@ -102,8 +124,8 @@ export function ApprovalsPage() {
   return (
     <div className="page">
       <PageHeader
-        title="工具调用审批"
-        description="approval 策略触发的工具调用会暂停 Run；高风险默认要求两名不同审批人，发起人不能自批。"
+        title="审批队列"
+        description="approval 策略触发的工具调用与流程人工审批节点都会暂停运行并出现在这里；高风险默认要求两名不同审批人，发起人不能自批。"
         actions={(
           <Space>
             <Segmented value={status} onChange={(value) => setStatus(String(value))}
@@ -138,7 +160,7 @@ export function ApprovalsPage() {
         )}
       </Card>
 
-      <Modal title={action === 'APPROVE' ? '通过工具调用' : '拒绝工具调用'}
+      <Modal title={action === 'APPROVE' ? '通过审批' : '拒绝审批'}
         open={Boolean(active)} onCancel={() => setActive(null)}
         onOk={() => void submit()} confirmLoading={decision.isPending} okText="提交决策">
         <Input.TextArea rows={3} value={comment} onChange={(event) => setComment(event.target.value)}

@@ -28,6 +28,10 @@ import { TenantPage } from '@/pages/settings/TenantPage';
 import { TicketDetailPage } from '@/pages/tickets/TicketDetailPage';
 import { TicketsPage } from '@/pages/tickets/TicketsPage';
 import { NotFoundPage } from '@/pages/NotFoundPage';
+import { WorkflowsPage } from '@/pages/workflows/WorkflowsPage';
+import { WorkflowEditorPage } from '@/pages/workflows/WorkflowEditorPage';
+import { WorkflowRunsPage } from '@/pages/workflows/WorkflowRunsPage';
+import { WorkflowRunDetailPage } from '@/pages/workflows/WorkflowRunDetailPage';
 
 const router = createBrowserRouter([
   {
@@ -49,6 +53,10 @@ const router = createBrowserRouter([
       { path: 'teams', element: <TeamsPage /> },
       { path: 'runs', element: <RunsPage /> },
       { path: 'runs/:id', element: <RunDetailPage /> },
+      { path: 'workflows', element: <WorkflowsPage /> },
+      { path: 'workflows/runs', element: <WorkflowRunsPage /> },
+      { path: 'workflows/runs/:id', element: <WorkflowRunDetailPage /> },
+      { path: 'workflows/:id', element: <WorkflowEditorPage /> },
       { path: 'mcp/servers', element: <McpServersPage /> },
       { path: 'mcp/approvals', element: <ApprovalsPage /> },
       { path: 'mcp/invocations', element: <ToolInvocationsPage /> },

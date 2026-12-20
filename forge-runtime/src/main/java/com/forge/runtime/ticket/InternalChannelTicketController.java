@@ -6,8 +6,12 @@ import com.forge.common.error.ForgeException;
 import com.forge.common.tenant.IsolationLevel;
 import com.forge.common.tenant.TenantContext;
 import com.forge.common.web.RequestContextHolder;
+import com.forge.contracts.workflow.WorkflowDtos.ChannelEventRequest;
 import com.forge.runtime.audit.AuditActor;
 import com.forge.runtime.audit.AuditClient;
+import com.forge.runtime.workflow.WorkflowRunService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import jakarta.validation.Valid;
 import java.util.Arrays;
 import java.util.LinkedHashSet;
@@ -33,17 +37,22 @@ import reactor.core.scheduler.Schedulers;
 @RequestMapping("/internal/v1/channel-tickets")
 public class InternalChannelTicketController {
 
+    private static final Logger log = LoggerFactory.getLogger(InternalChannelTicketController.class);
+
     private final TicketService ticketService;
     private final TicketChannelNotifier channelNotifier;
     private final AuditClient auditClient;
     private final ForgeProperties properties;
+    private final WorkflowRunService workflowRunService;
 
     public InternalChannelTicketController(TicketService ticketService, TicketChannelNotifier channelNotifier,
-                                           AuditClient auditClient, ForgeProperties properties) {
+                                           AuditClient auditClient, ForgeProperties properties,
+                                           WorkflowRunService workflowRunService) {
         this.ticketService = ticketService;
         this.channelNotifier = channelNotifier;
         this.auditClient = auditClient;
         this.properties = properties;
+        this.workflowRunService = workflowRunService;
     }
 
     @PostMapping
@@ -67,9 +76,30 @@ public class InternalChannelTicketController {
                     channelNotifier.notifyTicket(tenant, "ticket.created",
                             ticket.id() + ":created", ticket,
                             request.userId().toString(), ticket.requesterName(), null);
+                    triggerChannelWorkflows(tenant, ticket);
                     return ResponseEntity.status(HttpStatus.CREATED).body(ticket);
                 })
                 .subscribeOn(Schedulers.boundedElastic());
+    }
+
+    /** 渠道建单事件触发已发布工作流；触发失败不影响建单，仅记录告警。 */
+    private void triggerChannelWorkflows(TenantContext tenant, TicketView ticket) {
+        try {
+            Map<String, Object> payload = new java.util.LinkedHashMap<>();
+            payload.put("ticketId", ticket.id());
+            payload.put("ticketNo", ticket.ticketNo());
+            payload.put("title", ticket.title());
+            payload.put("type", ticket.type());
+            payload.put("priority", ticket.priority());
+            payload.put("source", ticket.source());
+            payload.put("requesterId", ticket.requesterId() == null ? "" : ticket.requesterId().toString());
+            String channel = ticket.source() == null || ticket.source().isBlank() ? "unknown"
+                    : ticket.source();
+            workflowRunService.onChannelEvent(tenant, new ChannelEventRequest(channel,
+                    "ticket.created", ticket.id() + ":created", payload));
+        } catch (RuntimeException ex) {
+            log.warn("渠道建单事件触发工作流失败 ticketId={}：{}", ticket.id(), ex.getMessage());
+        }
     }
 
     private TenantContext tenantContext(String tenantHeader, UUID userId, String rolesHeader) {

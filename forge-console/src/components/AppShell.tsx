@@ -14,6 +14,7 @@ import {
   FileTextOutlined,
   LogoutOutlined,
   MessageOutlined,
+  NodeIndexOutlined,
   PlayCircleOutlined,
   RobotOutlined,
   SafetyCertificateOutlined,
@@ -51,6 +52,14 @@ const BASE_NAV_ITEMS: NonNullable<MenuProps['items']> = [
       { key: '/agents', icon: <RobotOutlined />, label: 'Agent 工作室' },
       { key: '/teams', icon: <ApartmentOutlined />, label: '团队编排' },
       { key: '/runs', icon: <PlayCircleOutlined />, label: '运行记录' },
+    ],
+  },
+  {
+    type: 'group',
+    label: '流程编排',
+    children: [
+      { key: '/workflows', icon: <NodeIndexOutlined />, label: '流程列表' },
+      { key: '/workflows/runs', icon: <PlayCircleOutlined />, label: '流程运行与轨迹' },
     ],
   },
   {
@@ -95,6 +104,8 @@ const FUTURE_NAV_GROUP: NonNullable<MenuProps['items']>[number] = {
 };
 
 const SELECTED_PREFIXES = [
+  '/workflows/runs',
+  '/workflows',
   '/mcp/servers',
   '/mcp/approvals',
   '/mcp/invocations',
@@ -118,6 +129,18 @@ function selectedKey(pathname: string): string {
 }
 
 function crumbs(pathname: string): string[] {
+  if (pathname.startsWith('/workflows/runs/')) {
+    return ['流程编排', '流程运行与轨迹', '追踪'];
+  }
+  if (pathname.startsWith('/workflows/runs')) {
+    return ['流程编排', '流程运行与轨迹'];
+  }
+  if (pathname.startsWith('/workflows/')) {
+    return ['流程编排', '表单式编排器'];
+  }
+  if (pathname.startsWith('/workflows')) {
+    return ['流程编排', '流程列表'];
+  }
   if (pathname.startsWith('/mcp/servers')) {
     return ['工具治理', 'MCP 服务与工具'];
   }
@@ -268,7 +291,7 @@ export function AppShell() {
 
         <div className="side-foot">
           <div>V1 控制台 · 企业智能体平台</div>
-          <div>应用生成、部署、问答、工单、报表与多智能体已接入真实接口</div>
+          <div>应用生成、部署、问答、工单、报表、多智能体与流程编排已接入真实接口</div>
         </div>
       </Sider>
 
