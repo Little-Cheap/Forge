@@ -15,6 +15,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.reactive.function.client.WebClient;
+import org.springframework.web.reactive.function.client.WebClientResponseException;
 
 /**
  * 读取 forge-api 的已发布工作流定义、匹配渠道触发器、领取到期定时任务。
@@ -50,6 +51,12 @@ public class WorkflowCatalogClient {
             return definition;
         } catch (ForgeException ex) {
             throw ex;
+        } catch (WebClientResponseException ex) {
+            if (ex.getStatusCode().value() == 404) {
+                throw ForgeException.notFound("WORKFLOW_NOT_FOUND", "工作流不存在或尚未发布");
+            }
+            log.warn("读取工作流定义失败 workflowId={}：{}", workflowId, ex.getMessage());
+            throw unavailable("无法读取工作流定义，请确认 forge-api 已启动");
         } catch (RuntimeException ex) {
             log.warn("读取工作流定义失败 workflowId={}：{}", workflowId, ex.getMessage());
             throw unavailable("无法读取工作流定义，请确认 forge-api 已启动");

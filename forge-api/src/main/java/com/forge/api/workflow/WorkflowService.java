@@ -87,8 +87,9 @@ public class WorkflowService {
         UUID workflowId = UUID.randomUUID();
         UUID versionId = UUID.randomUUID();
         UUID actor = actor(context);
-        String specJson = write(request.spec());
-        String digest = digest(request.spec());
+        Map<String, Object> storedSpec = sanitizeSpec(request.spec());
+        String specJson = write(storedSpec);
+        String digest = digest(storedSpec);
         store.insertWorkflow(workflowId, context.tenantId(), request.key(), request.name(),
                 request.description(), actor, now);
         store.insertVersion(versionId, context.tenantId(), workflowId, 1, specJson, digest,
@@ -126,8 +127,9 @@ public class WorkflowService {
         int version = store.maxVersion(workflowId) + 1;
         UUID versionId = UUID.randomUUID();
         UUID actor = actor(context);
-        String specJson = write(spec);
-        String digest = digest(spec);
+        Map<String, Object> storedSpec = sanitizeSpec(spec);
+        String specJson = write(storedSpec);
+        String digest = digest(storedSpec);
         store.insertVersion(versionId, context.tenantId(), workflowId, version, specJson, digest,
                 request.changelog() == null ? "复制自 v" + (latest == null ? 1 : latest.version())
                         : request.changelog(), actor, now);
@@ -153,8 +155,9 @@ public class WorkflowService {
             throw invalid(validation.errors());
         }
         OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
-        String specJson = write(spec);
-        String digest = digest(spec);
+        Map<String, Object> storedSpec = sanitizeSpec(spec);
+        String specJson = write(storedSpec);
+        String digest = digest(storedSpec);
         store.updateVersionSpec(row.id(), specJson, digest, request.changelog(), now);
         replaceTriggers(workflowId, row.id(), validation.triggers(), previous, now);
         return toVersionView(requireVersion(workflowId, version));
@@ -190,8 +193,9 @@ public class WorkflowService {
             throw invalid(validation.errors());
         }
         OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
-        String specJson = write(spec);
-        store.publishVersion(row.id(), specJson, digest(spec), now);
+        Map<String, Object> storedSpec = sanitizeSpec(spec);
+        String specJson = write(storedSpec);
+        store.publishVersion(row.id(), specJson, digest(storedSpec), now);
         store.deprecateOtherPublished(workflowId, row.id(), now);
         store.setPublishedVersion(workflowId, row.id(), now);
         for (TriggerRow trigger : store.listTriggers(row.id())) {
@@ -304,10 +308,34 @@ public class WorkflowService {
                 row.createdAt(), row.updatedAt());
     }
 
+    /** 触发器密钥只允许存密文与掩码，版本 spec 中必须剥离 secret 字段。 */
+    private Map<String, Object> sanitizeSpec(Map<String, Object> spec) {
+        if (spec == null) {
+            return Map.of();
+        }
+        Map<String, Object> copy = new LinkedHashMap<>(spec);
+        if (spec.get("triggers") instanceof List<?> triggers) {
+            List<Map<String, Object>> cleaned = new ArrayList<>();
+            for (Object item : triggers) {
+                if (item instanceof Map<?, ?> raw) {
+                    Map<String, Object> trigger = new LinkedHashMap<>();
+                    raw.forEach((key, value) -> {
+                        if (!"secret".equals(String.valueOf(key))) {
+                            trigger.put(String.valueOf(key), value);
+                        }
+                    });
+                    cleaned.add(trigger);
+                }
+            }
+            copy.put("triggers", cleaned);
+        }
+        return copy;
+    }
+
     private WorkflowVersionView toVersionView(VersionRow row) {
         return new WorkflowVersionView(
                 row.id().toString(), row.workflowId().toString(), row.version(), row.status(),
-                readMap(row.spec()), row.specDigest(), row.changelog(),
+                sanitizeSpec(readMap(row.spec())), row.specDigest(), row.changelog(),
                 row.createdBy() == null ? null : row.createdBy().toString(),
                 row.createdAt(), row.publishedAt(), row.updatedAt(),
                 store.listTriggers(row.id()).stream().map(this::toTriggerView).toList());

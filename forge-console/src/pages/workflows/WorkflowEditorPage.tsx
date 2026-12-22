@@ -415,7 +415,7 @@ function WorkflowEditorContent({ workflowId }: { workflowId: string | undefined 
   const [runIdempotencyKey, setRunIdempotencyKey] = useState('');
 
   const detail = workflowQuery.data;
-  const versions = detail?.versions ?? [];
+  const versions = useMemo(() => detail?.versions ?? [], [detail?.versions]);
   const currentVersion = useMemo(
     () => versions.find((version) => version.version === selectedVersion) ?? versions[0],
     [versions, selectedVersion],

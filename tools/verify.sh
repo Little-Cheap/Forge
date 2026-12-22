@@ -620,6 +620,8 @@ if [ -n "${APP_ID}" ]; then
     -d '{"environment":"dev","version":1}')"
   DEPLOY1_ID="$(json_id "${DEPLOY1_JSON}")"
   ACCESS_URL="$(grep -o '"accessUrl":"[^"]*"' "${DEPLOY1_JSON}" | head -1 | cut -d'"' -f4)"
+  # 会话 Cookie 绑定 127.0.0.1，访问网关统一用同一主机名，避免 localhost/127.0.0.1 不一致导致 401。
+  ACCESS_URL="${ACCESS_URL/localhost/127.0.0.1}"
   if [ "${DEPLOY1_CODE}" = "201" ] && grep -q '"status":"active"' "${DEPLOY1_JSON}" \
       && grep -q '"healthy":true' "${DEPLOY1_JSON}" && [ -n "${ACCESS_URL}" ]; then
     echo "PASS dev 本地部署生效并健康检查通过（${ACCESS_URL}）"
@@ -1940,6 +1942,7 @@ EOF
     sed -n '1,10p' "${WF_CHANNEL_RESP}"
     FAIL=$((FAIL + 1))
   fi
+  WF_CHANNEL_DUP="${TMP_DIR}/wf-channel-dup.json"
   curl -s -o "${WF_CHANNEL_DUP}" -X POST "${RUNTIME}/internal/v1/workflows/channel-events" \
     -H "X-Forge-Internal-Token: ${FORGE_INTERNAL_TOKEN:-local-internal-token}" \
     -H "X-Forge-Tenant: ${DEMO_TENANT}" -H "X-Forge-User: ${DEMO_USER}" \
@@ -2006,7 +2009,7 @@ if [ -n "${SESSION_ID:-}" ]; then
   curl -s -o /dev/null -X DELETE "${RUNTIME}/api/v1/sessions/${SESSION_ID}" \
     "${ADMIN_AUTH[@]}"  || true
 fi
-for P4_AGENT_ID in "${P4_COORD_ID:-}" "${P4_MEMBER_ID:-}" "${P4_BATCH_AGENT_ID:-}" "${MCP_AGENT_ID:-}"; do
+for P4_AGENT_ID in "${P4_COORD_ID:-}" "${P4_MEMBER_ID:-}" "${P4_BATCH_AGENT_ID:-}" "${MCP_AGENT_ID:-}" "${WF_AGENT_ID:-}"; do
   if [ -n "${P4_AGENT_ID}" ]; then
     curl -s -o /dev/null -X PATCH "${API}/api/v1/agents/${P4_AGENT_ID}" \
       "${ADMIN_AUTH[@]}" \
@@ -2016,6 +2019,11 @@ for P4_AGENT_ID in "${P4_COORD_ID:-}" "${P4_MEMBER_ID:-}" "${P4_BATCH_AGENT_ID:-
 done
 if [ -n "${MCP_SERVER_ID:-}" ]; then
   curl -s -o /dev/null -X POST "${API}/api/v1/mcp-servers/${MCP_SERVER_ID}:disable" \
+    "${ADMIN_AUTH[@]}" \
+     || true
+fi
+if [ -n "${WF_SERVER_ID:-}" ]; then
+  curl -s -o /dev/null -X POST "${API}/api/v1/mcp-servers/${WF_SERVER_ID}:disable" \
     "${ADMIN_AUTH[@]}" \
      || true
 fi

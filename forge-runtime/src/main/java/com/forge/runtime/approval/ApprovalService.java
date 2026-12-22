@@ -102,6 +102,7 @@ public class ApprovalService {
                 Map.of("approvalId", approvalId.toString(), "toolRef", toolRef,
                         "stepKey", stepKey == null ? "" : stepKey));
         if (!waiting) {
+            repository.markExpired(tenant, approvalId);
             throw new ForgeException("WORKFLOW_NOT_WAITING", HttpStatus.CONFLICT,
                     "工作流运行状态已变化，无法创建审批");
         }

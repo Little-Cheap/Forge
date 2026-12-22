@@ -234,6 +234,20 @@ public class WorkflowRunRepository {
 
     // ---------- turn ----------
 
+    public int maxTurnSeq(TenantContext tenant, UUID runId) {
+        Integer max = tenantJdbc.read(tenant, jdbc -> jdbc.queryForObject(
+                "SELECT COALESCE(max(seq), 0) FROM rt.workflow_turn WHERE run_id = ?",
+                Integer.class, runId));
+        return max == null ? 0 : max;
+    }
+
+    public int maxStepSeq(TenantContext tenant, UUID runId) {
+        Integer max = tenantJdbc.read(tenant, jdbc -> jdbc.queryForObject(
+                "SELECT COALESCE(max(seq), 0) FROM rt.workflow_step WHERE run_id = ?",
+                Integer.class, runId));
+        return max == null ? 0 : max;
+    }
+
     public UUID insertTurn(TenantContext tenant, UUID runId, int seq, String nodeId, String nodeType,
                            String inputJson) {
         UUID turnId = Uuid7.generate();

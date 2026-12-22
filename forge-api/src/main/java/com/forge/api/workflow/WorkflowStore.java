@@ -8,6 +8,7 @@ import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 /** 工作流控制面持久化：所有访问都经 TenantRlsSupport 设置租户，受 RLS 约束。 */
 @Repository
@@ -280,6 +281,7 @@ public class WorkflowStore {
                 """, nextRunAt, lastRunAt, triggerId);
     }
 
+    @Transactional(readOnly = true)
     public WebhookTriggerRow findWebhookTrigger(String workflowKey, String triggerKey) {
         rls();
         return one("""

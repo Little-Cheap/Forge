@@ -8,6 +8,7 @@ import jakarta.validation.constraints.Pattern;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.bind.ConstructorBinding;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 import org.springframework.validation.annotation.Validated;
 
@@ -112,6 +113,11 @@ public record ForgeProperties(
             @DefaultValue("480") int sessionTtlMinutes,
             @DefaultValue("false") boolean cookieSecure,
             @DefaultValue @NotNull @Valid Oidc oidc) {
+
+        /** 存在辅助构造器时显式指定绑定用主构造器，避免配置绑定无法推断。 */
+        @ConstructorBinding
+        public Auth {
+        }
 
         /** 兼容旧测试与仅关心 mode 的构造调用。 */
         public Auth(Mode mode) {

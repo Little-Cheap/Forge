@@ -132,7 +132,7 @@ public class WorkflowEngine {
                 }
                 if (state.completed.containsKey(nodeId)) {
                     state.nextNodeId = nextAfterCompleted(node, stepIndex.get(nodeId), steps,
-                            state.completed.get(nodeId));
+                            state.completed.get(nodeId), stepById, state);
                     continue;
                 }
                 String type = string(node.get("type"), "");
@@ -222,7 +222,8 @@ public class WorkflowEngine {
                 repo.finishTurn(tenant, turnId, "succeeded", write(outcome.output), null);
                 state.completed.put(nodeId, outcome.output);
                 state.completedOrder.add(nodeId);
-                state.nextNodeId = nextAfterCompleted(node, index, steps, outcome.output);
+                state.nextNodeId = nextAfterCompleted(node, index, steps, outcome.output, stepById,
+                        state);
                 saveCheckpoint(tenant, run.id(), run.stateVersion(), state);
                 repo.appendEvent(tenant, run.id(), "workflow.step.succeeded",
                         Map.of("nodeId", nodeId, "attempt", attempt, "latencyMs", latencyMs));
@@ -257,7 +258,8 @@ public class WorkflowEngine {
                 repo.finishTurn(tenant, turnId, "failed", write(failureOutput), outcome.error);
                 state.completed.put(nodeId, failureOutput);
                 state.completedOrder.add(nodeId);
-                state.nextNodeId = nextAfterCompleted(node, index, steps, failureOutput);
+                state.nextNodeId = nextAfterCompleted(node, index, steps, failureOutput, stepById,
+                        state);
                 saveCheckpoint(tenant, run.id(), run.stateVersion(), state);
                 repo.appendEvent(tenant, run.id(), "workflow.step.continued",
                         Map.of("nodeId", nodeId, "code",
@@ -709,6 +711,9 @@ public class WorkflowEngine {
             state.nextNodeId = string(raw.get("nextNodeId"));
             state.turnSeq = intVal(raw.get("turnSeq"), 0);
             state.stepSeq = intVal(raw.get("stepSeq"), 0);
+            // 失败步骤可能已写入 Turn/Step 但尚未形成检查点，恢复时取数据库最大序号避免唯一键冲突。
+            state.turnSeq = Math.max(state.turnSeq, repo.maxTurnSeq(tenant, runId));
+            state.stepSeq = Math.max(state.stepSeq, repo.maxStepSeq(tenant, runId));
         } else {
             state.completed = new LinkedHashMap<>();
             state.completedOrder = new ArrayList<>();
@@ -782,19 +787,52 @@ public class WorkflowEngine {
     }
 
     private String nextAfterCompleted(Map<String, Object> node, Integer index,
-                                      List<Map<String, Object>> steps, Object output) {
+                                      List<Map<String, Object>> steps, Object output,
+                                      Map<String, Map<String, Object>> stepById, State state) {
         String type = string(node.get("type"), "");
+        String candidate;
         if ("condition".equals(type) && output instanceof Map<?, ?> map) {
-            return string(map.get("next"));
+            candidate = string(map.get("next"));
+        } else {
+            String next = string(node.get("next"));
+            if (next != null && !next.isBlank()) {
+                candidate = next;
+            } else if (index == null || index + 1 >= steps.size()) {
+                candidate = null;
+            } else {
+                candidate = string(steps.get(index + 1).get("id"));
+            }
         }
-        String next = string(node.get("next"));
-        if (next != null && !next.isBlank()) {
-            return next;
-        }
-        if (index == null || index + 1 >= steps.size()) {
+        if (candidate == null || candidate.isBlank()) {
             return null;
         }
-        return string(steps.get(index + 1).get("id"));
+        // 线性顺序推进到未选中的条件分支入口时终止，避免误执行另一分支。
+        if (isUnselectedBranchTarget(candidate, stepById, state)) {
+            return null;
+        }
+        return candidate;
+    }
+
+    private boolean isUnselectedBranchTarget(String candidate,
+                                             Map<String, Map<String, Object>> stepById, State state) {
+        for (Map.Entry<String, Map<String, Object>> entry : stepById.entrySet()) {
+            Map<String, Object> condition = entry.getValue();
+            if (!"condition".equals(string(condition.get("type"), ""))
+                    || !state.completed.containsKey(entry.getKey())) {
+                continue;
+            }
+            Object output = state.completed.get(entry.getKey());
+            if (!(output instanceof Map<?, ?> map)) {
+                continue;
+            }
+            String chosen = string(map.get("next"));
+            boolean isTarget = candidate.equals(string(condition.get("then")))
+                    || candidate.equals(string(condition.get("else")));
+            if (isTarget) {
+                return !candidate.equals(chosen);
+            }
+        }
+        return false;
     }
 
     private String stripToolPrefix(String text) {
